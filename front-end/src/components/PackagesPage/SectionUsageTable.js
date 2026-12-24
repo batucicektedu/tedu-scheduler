@@ -1,0 +1,78 @@
+import React, { memo, useState } from "react";
+import {
+    Chip, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+} from "@material-ui/core";
+import { ArrowUpward } from "@material-ui/icons";
+import { courseMatches, fairShare, isBadCap, sectionNumber } from "./packagesUtils";
+
+const UsageRow = memo(({ course, cap, onCapChange }) => {
+    const fair = fairShare(course.sections)
+    return (
+        <TableRow>
+            <TableCell>
+                <strong>{course.courseCode}</strong>
+                <div className="muted small">{course.courseName}</div>
+            </TableCell>
+            <TableCell align="right">{course.totalStudents}</TableCell>
+            <TableCell>
+                <div className="usage-chips">
+                    {course.sections.map(s => {
+                        const over = s.packages > fair
+                        return (
+                            <Chip key={s.sectionCode} size="small" variant="outlined"
+                                  className={s.students === 0 ? "usage-zero" : over ? "usage-over" : undefined}
+                                  icon={over ? <ArrowUpward titleAccess="Eşit paylaşımın üstünde"/> : undefined}
+                                  label={`${sectionNumber(s.sectionCode)} · ${s.students} öğrenci`}/>
+                        )
+                    })}
+                </div>
+            </TableCell>
+            <TableCell>
+                <TextField size="small" variant="outlined" value={cap} placeholder="sınırsız"
+                           className="cap-field" error={isBadCap(cap)}
+                           helperText={isBadCap(cap) ? "1 ya da daha büyük bir sayı yazın" : undefined}
+                           inputProps={{ inputMode: "numeric", "aria-label": `${course.courseCode} şube başına en çok` }}
+                           onChange={e => onCapChange(course.courseCode, e.target.value)}/>
+            </TableCell>
+        </TableRow>
+    )
+})
+
+const SectionUsageTable = ({ usage, caps, onCapChange }) => {
+    const [q, setQ] = useState("")
+    const shown = usage.filter(c => courseMatches(c, q))
+    return (
+        <div>
+            <Typography variant="body2" className="muted">
+                Bir şubeye gelecek öğrenci sayısını sınırlamak için sayı yazıp yeniden üretin.
+                Ok işareti, eşit paylaşımdan fazla paket alan şubeyi gösterir.
+            </Typography>
+            <div className="filters">
+                <TextField label="Ders ara" size="small" variant="outlined" value={q} className="filter-search"
+                           onChange={e => setQ(e.target.value)}/>
+            </div>
+            {shown.length === 0 ? <Typography className="muted">Ders bulunamadı.</Typography> : (
+                <TableContainer>
+                    <Table size="small" className="usage-table">
+                        <TableHead>
+                            <TableRow>
+                                <TableCell>Ders</TableCell>
+                                <TableCell align="right">Toplam öğrenci</TableCell>
+                                <TableCell>Şubeler</TableCell>
+                                <TableCell>Şube başına en çok</TableCell>
+                            </TableRow>
+                        </TableHead>
+                        <TableBody>
+                            {shown.map(c => (
+                                <UsageRow key={c.courseCode} course={c} cap={caps[c.courseCode] || ""}
+                                          onCapChange={onCapChange}/>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </TableContainer>
+            )}
+        </div>
+    )
+}
+
+export default SectionUsageTable

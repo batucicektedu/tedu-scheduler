@@ -5,6 +5,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import App from './App';
 import StudentsPage from './components/StudentsPage/StudentsPage';
 import CurriculaPage from './components/CurriculaPage/CurriculaPage';
+import PackagesPage from './components/PackagesPage/PackagesPage';
 import reportWebVitals from './reportWebVitals';
 
 ReactDOM.render(
@@ -14,6 +15,7 @@ ReactDOM.render(
               <Route path="/" element={<App/>}/>
               <Route path="/students" element={<StudentsPage/>}/>
               <Route path="/curricula" element={<CurriculaPage/>}/>
+              <Route path="/packages" element={<PackagesPage/>}/>
           </Routes>
       </BrowserRouter>
   </React.StrictMode>,

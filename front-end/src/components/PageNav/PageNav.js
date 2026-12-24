@@ -7,6 +7,7 @@ export const PAGES = [
     { to: "/", label: "Haftalık Program" },
     { to: "/students", label: "Öğrenci Yönetimi" },
     { to: "/curricula", label: "Müfredatlar" },
+    { to: "/packages", label: "Ders Paketleri" },
 ]
 
 // Sayfalar arası küçük gezinme satırı; bulunulan sayfa kalın ve aria-current="page".

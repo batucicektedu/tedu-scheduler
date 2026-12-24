@@ -1,0 +1,120 @@
+package com.teduscheduler.service;
+
+import com.teduscheduler.dto.CoursePackageResponse;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.util.*;
+
+import static org.junit.Assert.*;
+
+public class CoursePackageExcelTest {
+
+    private static final String LONG_LABEL = "Bilgisayar Mühendisliği (CMPE) · 2025 · 1. yarıyıl ve devamı";
+
+    private static CoursePackageResponse.Group group(String key, String label) {
+        CoursePackageResponse.Section timed = new CoursePackageResponse.Section();
+        timed.setCourseCode("MATH 101");
+        timed.setCourseName("Calculus I");
+        timed.setSectionCode("MATH 101_02");
+        timed.getHours().add(new CoursePackageResponse.Hour("Mo", 9, 11));
+        timed.getHours().add(new CoursePackageResponse.Hour("We", 13, 15));
+        timed.getRooms().add("D026");
+
+        CoursePackageResponse.Section hourless = new CoursePackageResponse.Section();
+        hourless.setCourseCode("ENG 101");
+        hourless.setSectionCode("ENG 101_01");
+
+        CoursePackageResponse.LongRun run = new CoursePackageResponse.LongRun();
+        run.setDay("Tu");
+        run.setStart(9);
+        run.setEnd(13);
+        run.setSingleBlock(true);
+
+        CoursePackageResponse.Pack pack = new CoursePackageResponse.Pack();
+        pack.setNo(1);
+        pack.setStudentCount(23);
+        pack.getSections().add(timed);
+        pack.getSections().add(hourless);
+        pack.getLongRuns().add(run);
+
+        CoursePackageResponse.Group g = new CoursePackageResponse.Group();
+        g.setKey(key);
+        g.setLabel(label);
+        g.getPackages().add(pack);
+        return g;
+    }
+
+    private static String text(Sheet sheet, int row, int column) {
+        return sheet.getRow(row).getCell(column).getStringCellValue();
+    }
+
+    @Test
+    public void workbookOpensWithExpectedCells() throws Exception {
+        CoursePackageResponse response = new CoursePackageResponse();
+        response.getGroups().add(group("1", LONG_LABEL));
+        response.getGroups().add(group("2", "Aynı etiket"));
+        response.getGroups().add(group("3", "Aynı etiket"));
+        response.getGroups().get(0).getMessages().add("Bir uyarı.");
+        CoursePackageResponse.SectionLoad load = new CoursePackageResponse.SectionLoad();
+        load.setSectionCode("MATH 101_02");
+        load.setPackages(3);
+        load.setStudents(69);
+        CoursePackageResponse.CourseUsage usage = new CoursePackageResponse.CourseUsage();
+        usage.setCourseCode("MATH 101");
+        usage.setCap(70);
+        usage.getSections().add(load);
+        response.getSectionUsage().add(usage);
+
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < wb.getNumberOfSheets(); i++) {
+                assertTrue(wb.getSheetName(i).length() <= 31);
+                names.add(wb.getSheetName(i));
+            }
+            assertEquals(6, names.size());
+            assertEquals("Paketler", names.get(0));
+            assertTrue(names.get(1).startsWith("CMPE · 2025"));
+            assertEquals("Aynı etiket", names.get(2));
+            assertEquals("Aynı etiket (2)", names.get(3));
+            assertEquals("Şube kullanımı", names.get(4));
+            assertEquals("Uyarılar", names.get(5));
+
+            Sheet flat = wb.getSheet("Paketler");
+            assertEquals("Program", text(flat, 0, 0));
+            assertEquals("Not", text(flat, 0, 9));
+            assertEquals(LONG_LABEL, text(flat, 1, 0));
+            assertEquals(23.0, flat.getRow(1).getCell(2).getNumericCellValue(), 0.0);
+            assertEquals("Pzt 09–11, Çar 13–15", text(flat, 1, 6));
+            assertEquals("D026", text(flat, 1, 7));
+            assertEquals("Sal 09–13: 4 saat üst üste (tek ders bloğu)", text(flat, 1, 9));
+            assertEquals("Saati belli değil", text(flat, 2, 6));
+
+            Sheet grid = wb.getSheetAt(1);
+            assertEquals("Paket 1 · 23 öğrenci", text(grid, 0, 0));
+            assertEquals("Saat", text(grid, 1, 0));
+            assertEquals("Cuma", text(grid, 1, 5));
+            assertNull(grid.getRow(1).getCell(6));
+            assertEquals("09:00–09:50", text(grid, 2, 0));
+            assertEquals("MATH 101_02\nD026", text(grid, 2, 1));
+            assertEquals("MATH 101_02\nD026", text(grid, 6, 3));
+
+            Sheet loads = wb.getSheet("Şube kullanımı");
+            assertEquals(69.0, loads.getRow(1).getCell(4).getNumericCellValue(), 0.0);
+            assertEquals(70.0, loads.getRow(1).getCell(5).getNumericCellValue(), 0.0);
+            assertEquals("Bir uyarı.", text(wb.getSheet("Uyarılar"), 1, 1));
+        }
+    }
+
+    @Test
+    public void noWarningSheetWithoutMessages() throws Exception {
+        CoursePackageResponse response = new CoursePackageResponse();
+        response.getGroups().add(group("1", "Grup"));
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            assertNull(wb.getSheet("Uyarılar"));
+            assertNotNull(wb.getSheet("Grup"));
+        }
+    }
+}

@@ -1,0 +1,338 @@
+package com.teduscheduler.service;
+
+import com.teduscheduler.dto.CoursePackageResponse;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.WorkbookUtil;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Ekrandaki sonucu Excel'e yazar. Gövde istemciden geldiği için null alanlara dayanıklıdır.
+ * Hücreler yalnız metin veya sayıdır, formül yazılmaz.
+ */
+public final class CoursePackageExcel {
+
+    private static final String PACKAGES_SHEET = "Paketler";
+    private static final String USAGE_SHEET = "Şube kullanımı";
+    private static final String WARNINGS_SHEET = "Uyarılar";
+
+    private static final String[] DAY_KEYS = {"Mo", "Tu", "We", "Th", "Fr", "Sat", "Sun"};
+    private static final String[] DAY_SHORT = {"Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"};
+    private static final String[] DAY_LONG =
+            {"Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"};
+
+    private static final Pattern PROGRAM_CODE = Pattern.compile("\\(([\\p{Lu}0-9-]{2,10})\\)");
+
+    private static final class Styles {
+        final CellStyle header;
+        final CellStyle title;
+        final CellStyle grid;
+        final CellStyle wrap;
+
+        Styles(Workbook wb) {
+            Font bold = wb.createFont();
+            bold.setBold(true);
+
+            header = wb.createCellStyle();
+            header.setFont(bold);
+            header.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
+            header.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            border(header);
+
+            title = wb.createCellStyle();
+            title.setFont(bold);
+
+            grid = wb.createCellStyle();
+            border(grid);
+            grid.setWrapText(true);
+            grid.setVerticalAlignment(VerticalAlignment.TOP);
+
+            wrap = wb.createCellStyle();
+            wrap.setWrapText(true);
+            wrap.setVerticalAlignment(VerticalAlignment.TOP);
+        }
+
+        private static void border(CellStyle style) {
+            style.setBorderTop(BorderStyle.THIN);
+            style.setBorderBottom(BorderStyle.THIN);
+            style.setBorderLeft(BorderStyle.THIN);
+            style.setBorderRight(BorderStyle.THIN);
+        }
+    }
+
+    private CoursePackageExcel() {
+    }
+
+    public static byte[] build(CoursePackageResponse response) throws IOException {
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            Styles styles = new Styles(wb);
+            List<CoursePackageResponse.Group> groups = clean(response.getGroups());
+            packages(wb, styles, groups);
+            // "History" Excel'de ayrılmış addır
+            List<String> names = new ArrayList<>(Arrays.asList(PACKAGES_SHEET, USAGE_SHEET, WARNINGS_SHEET, "History"));
+            for (CoursePackageResponse.Group g : groups) {
+                if (!clean(g.getPackages()).isEmpty()) grid(wb, styles, g, sheetName(label(g), names));
+            }
+            usage(wb, styles, clean(response.getSectionUsage()));
+            warnings(wb, styles, groups);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            wb.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    private static void packages(Workbook wb, Styles styles, List<CoursePackageResponse.Group> groups) {
+        Sheet sheet = flatSheet(wb, styles, PACKAGES_SHEET,
+                new String[]{"Program", "Paket", "Öğrenci sayısı", "Ders kodu", "Ders adı", "Şube",
+                        "Gün ve saat", "Derslik", "Öğretim elemanı", "Not"},
+                new int[]{45, 8, 15, 14, 36, 16, 30, 16, 32, 45});
+        int r = 1;
+        for (CoursePackageResponse.Group g : groups) {
+            for (CoursePackageResponse.Pack p : clean(g.getPackages())) {
+                String note = note(p);
+                for (CoursePackageResponse.Section s : clean(p.getSections())) {
+                    Row row = sheet.createRow(r++);
+                    text(row, 0, label(g));
+                    number(row, 1, p.getNo());
+                    number(row, 2, p.getStudentCount());
+                    text(row, 3, s.getCourseCode());
+                    text(row, 4, s.getCourseName());
+                    text(row, 5, s.getSectionCode());
+                    text(row, 6, hours(s));
+                    text(row, 7, join(s.getRooms()));
+                    text(row, 8, join(s.getInstructors()));
+                    text(row, 9, note);
+                }
+            }
+        }
+        filter(sheet, r - 1, 10);
+    }
+
+    private static void grid(Workbook wb, Styles styles, CoursePackageResponse.Group g, String name) {
+        Sheet sheet = wb.createSheet(name);
+        int first = 24, last = 0, days = 5;
+        for (CoursePackageResponse.Pack p : clean(g.getPackages())) {
+            for (CoursePackageResponse.Section s : clean(p.getSections())) {
+                for (CoursePackageResponse.Hour h : clean(s.getHours())) {
+                    int d = Arrays.asList(DAY_KEYS).indexOf(h.getDay());
+                    int start = Math.max(0, h.getStart());
+                    int end = Math.min(24, h.getEnd());
+                    if (d < 0 || start >= end) continue;
+                    days = Math.max(days, d + 1);
+                    first = Math.min(first, start);
+                    last = Math.max(last, end);
+                }
+            }
+        }
+        // Cumartesi kullanılmadan yalnız Pazar varsa boş Cumartesi sütunu kalmasın
+        List<Integer> columns = new ArrayList<>(Arrays.asList(0, 1, 2, 3, 4));
+        for (int d = 5; d < days; d++) {
+            if (uses(g, DAY_KEYS[d])) columns.add(d);
+        }
+        sheet.setColumnWidth(0, 14 * 256);
+        for (int i = 0; i < columns.size(); i++) sheet.setColumnWidth(i + 1, 22 * 256);
+
+        int r = 0;
+        for (CoursePackageResponse.Pack p : clean(g.getPackages())) {
+            Row title = sheet.createRow(r++);
+            text(title, 0, "Paket " + p.getNo() + " · " + p.getStudentCount() + " öğrenci").setCellStyle(styles.title);
+            Row header = sheet.createRow(r++);
+            text(header, 0, "Saat").setCellStyle(styles.header);
+            for (int i = 0; i < columns.size(); i++) {
+                text(header, i + 1, DAY_LONG[columns.get(i)]).setCellStyle(styles.header);
+            }
+            for (int hour = first; hour < last; hour++) {
+                Row row = sheet.createRow(r++);
+                text(row, 0, two(hour) + ":00–" + two(hour) + ":50").setCellStyle(styles.grid);
+                int lines = 2;
+                for (int i = 0; i < columns.size(); i++) {
+                    String value = cellText(p, DAY_KEYS[columns.get(i)], hour);
+                    text(row, i + 1, value).setCellStyle(styles.grid);
+                    lines = Math.max(lines, value.split("\n").length);
+                }
+                row.setHeightInPoints(Math.min(400, 15 * lines));
+            }
+            List<String> hourless = new ArrayList<>();
+            for (CoursePackageResponse.Section s : clean(p.getSections())) {
+                if (clean(s.getHours()).isEmpty()) hourless.add(value(s.getSectionCode()));
+            }
+            if (!hourless.isEmpty()) {
+                text(sheet.createRow(r++), 0, "Saati belli değil: " + String.join(", ", hourless));
+            }
+            r++;
+        }
+        sheet.setFitToPage(true);
+        PrintSetup print = sheet.getPrintSetup();
+        print.setPaperSize(PrintSetup.A4_PAPERSIZE);
+        print.setLandscape(true);
+        print.setFitWidth((short) 1);
+        print.setFitHeight((short) 0);
+    }
+
+    private static boolean uses(CoursePackageResponse.Group g, String day) {
+        for (CoursePackageResponse.Pack p : clean(g.getPackages())) {
+            for (CoursePackageResponse.Section s : clean(p.getSections())) {
+                for (CoursePackageResponse.Hour h : clean(s.getHours())) {
+                    if (day.equals(h.getDay())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String cellText(CoursePackageResponse.Pack p, String day, int hour) {
+        List<String> entries = new ArrayList<>();
+        for (CoursePackageResponse.Section s : clean(p.getSections())) {
+            for (CoursePackageResponse.Hour h : clean(s.getHours())) {
+                if (day.equals(h.getDay()) && h.getStart() <= hour && hour < h.getEnd()) {
+                    String rooms = join(s.getRooms());
+                    entries.add(rooms.isEmpty() ? value(s.getSectionCode()) : value(s.getSectionCode()) + "\n" + rooms);
+                    break;
+                }
+            }
+        }
+        return String.join("\n", entries);
+    }
+
+    private static void usage(Workbook wb, Styles styles, List<CoursePackageResponse.CourseUsage> courses) {
+        Sheet sheet = flatSheet(wb, styles, USAGE_SHEET,
+                new String[]{"Ders kodu", "Ders adı", "Şube", "Paket sayısı", "Öğrenci sayısı", "Şube başına en çok"},
+                new int[]{14, 40, 18, 15, 16, 22});
+        int r = 1;
+        for (CoursePackageResponse.CourseUsage c : courses) {
+            for (CoursePackageResponse.SectionLoad s : clean(c.getSections())) {
+                Row row = sheet.createRow(r++);
+                text(row, 0, c.getCourseCode());
+                text(row, 1, c.getCourseName());
+                text(row, 2, s.getSectionCode());
+                number(row, 3, s.getPackages());
+                number(row, 4, s.getStudents());
+                if (c.getCap() == null) text(row, 5, "");
+                else number(row, 5, c.getCap());
+            }
+        }
+        filter(sheet, r - 1, 6);
+    }
+
+    private static void warnings(Workbook wb, Styles styles, List<CoursePackageResponse.Group> groups) {
+        Sheet sheet = null;
+        int r = 1;
+        for (CoursePackageResponse.Group g : groups) {
+            for (String message : clean(g.getMessages())) {
+                if (sheet == null) {
+                    sheet = flatSheet(wb, styles, WARNINGS_SHEET, new String[]{"Program", "Uyarı"},
+                            new int[]{45, 120});
+                }
+                Row row = sheet.createRow(r++);
+                text(row, 0, label(g)).setCellStyle(styles.wrap);
+                text(row, 1, message).setCellStyle(styles.wrap);
+            }
+        }
+        if (sheet != null) filter(sheet, r - 1, 2);
+    }
+
+    // ---- yardımcılar ----
+
+    private static Sheet flatSheet(Workbook wb, Styles styles, String name, String[] headers, int[] widths) {
+        Sheet sheet = wb.createSheet(name);
+        Row row = sheet.createRow(0);
+        for (int i = 0; i < headers.length; i++) {
+            text(row, i, headers[i]).setCellStyle(styles.header);
+            sheet.setColumnWidth(i, widths[i] * 256);
+        }
+        sheet.createFreezePane(0, 1);
+        return sheet;
+    }
+
+    private static void filter(Sheet sheet, int lastRow, int columns) {
+        sheet.setAutoFilter(new CellRangeAddress(0, lastRow, 0, columns - 1));
+    }
+
+    /** Program kodu varsa "CMPE · 2025 · 1. yarıyıl", yoksa etiket; 31 karakter ve benzersiz. */
+    private static String sheetName(String label, List<String> used) {
+        Matcher m = PROGRAM_CODE.matcher(label);
+        String base = m.find() ? m.group(1) + label.substring(m.end()) : label;
+        String safe = WorkbookUtil.createSafeSheetName(base.trim());
+        String name = safe;
+        for (int n = 2; taken(used, name); n++) {
+            String suffix = " (" + n + ")";
+            name = safe.substring(0, Math.min(safe.length(), 31 - suffix.length())) + suffix;
+        }
+        used.add(name);
+        return name;
+    }
+
+    private static boolean taken(List<String> used, String name) {
+        for (String other : used) {
+            if (other.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
+    private static <T> List<T> clean(List<T> list) {
+        List<T> result = new ArrayList<>();
+        if (list != null) {
+            for (T item : list) {
+                if (item != null) result.add(item);
+            }
+        }
+        return result;
+    }
+
+    private static String value(String s) {
+        return s == null ? "" : s;
+    }
+
+    private static String label(CoursePackageResponse.Group g) {
+        String label = value(g.getLabel());
+        return label.trim().isEmpty() ? value(g.getKey()) : label;
+    }
+
+    private static String join(List<String> values) {
+        return String.join(", ", clean(values));
+    }
+
+    private static String two(int n) {
+        return n < 10 ? "0" + n : String.valueOf(n);
+    }
+
+    private static String range(String day, int start, int end) {
+        int d = Arrays.asList(DAY_KEYS).indexOf(day);
+        return (d < 0 ? value(day) : DAY_SHORT[d]) + " " + two(start) + "–" + two(end);
+    }
+
+    private static String hours(CoursePackageResponse.Section s) {
+        List<String> parts = new ArrayList<>();
+        for (CoursePackageResponse.Hour h : clean(s.getHours())) {
+            parts.add(range(h.getDay(), h.getStart(), h.getEnd()));
+        }
+        return parts.isEmpty() ? "Saati belli değil" : String.join(", ", parts);
+    }
+
+    private static String note(CoursePackageResponse.Pack p) {
+        List<String> parts = new ArrayList<>();
+        for (CoursePackageResponse.LongRun run : clean(p.getLongRuns())) {
+            parts.add(range(run.getDay(), run.getStart(), run.getEnd()) + ": " + (run.getEnd() - run.getStart())
+                    + " saat üst üste" + (run.isSingleBlock() ? " (tek ders bloğu)" : ", sınırı aşıyor"));
+        }
+        return String.join("; ", parts);
+    }
+
+    private static Cell text(Row row, int column, String value) {
+        Cell cell = row.createCell(column);
+        String v = value(value);
+        // Excel hücre sınırı
+        cell.setCellValue(v.length() > 32767 ? v.substring(0, 32767) : v);
+        return cell;
+    }
+
+    private static void number(Row row, int column, int value) {
+        row.createCell(column).setCellValue((double) value);
+    }
+}

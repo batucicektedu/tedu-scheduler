@@ -1,0 +1,340 @@
+// Ders Paketleri sayfasının saf yardımcı işlevleri. API'de saat bitişi (end) hariçtir: 9–11 = iki saat.
+import { kindLabel, normalizeSearch } from "../CurriculaPage/curriculaUtils";
+
+export const STORAGE_KEY = "tedu.dersPaketleri.v1"
+export const DEFAULT_LIMIT = "3"
+export const DEFAULT_GROUP_SIZE = "25"
+
+export const DAY_ORDER = ["Mo", "Tu", "We", "Th", "Fr", "Sat", "Sun"]
+export const DAY_LABELS = { Mo: "Pzt", Tu: "Sal", We: "Çar", Th: "Per", Fr: "Cum", Sat: "Cmt", Sun: "Paz" }
+
+// Koyu (#1a1a1a) yazıyla okunaklı 12 açık zemin.
+export const PALETTE = [
+    "#cfe3fa", "#fde2b8", "#d3efd0", "#f8d0dc", "#e2d6f5", "#fdf3b0",
+    "#c6ecea", "#f6d5c3", "#dfe8b8", "#d9dff0", "#efd3ee", "#e4ded5",
+]
+
+// Boş ya da tam sayı olmayan yazı -> null.
+export const toInt = (value) => {
+    const text = String(value === null || value === undefined ? "" : value).trim()
+    return /^\d+$/.test(text) ? Number(text) : null
+}
+
+export const inRange = (value, min, max) => {
+    const n = toInt(value)
+    return n !== null && n >= min && n <= max
+}
+
+export const semesterKey = (semester) => `${semester.year}-${semester.code}`
+
+// Boş = sınırsız; onun dışında 1 ya da daha büyük tam sayı olmalı.
+export const isBadCap = (value) => value !== undefined && value !== "" && !(toInt(value) >= 1)
+
+export const autoPackageCount = (students, groupSize) => {
+    const s = toInt(students)
+    const x = toInt(groupSize)
+    return s && x ? Math.ceil(s / x) : null
+}
+
+export const effectivePackageCount = (row, groupSize) =>
+    row.packageCount === "" ? autoPackageCount(row.students, groupSize) : toInt(row.packageCount)
+
+export const perPackage = (students, packageCount) => {
+    const s = toInt(students)
+    return s && packageCount ? Math.ceil(s / packageCount) : null
+}
+
+export const planText = (plan) => {
+    if (!plan) return ""
+    const name = plan.programName || plan.programCode || ""
+    const head = plan.programCode && plan.programCode !== name ? `${name} (${plan.programCode})` : name
+    const kind = plan.kind && plan.kind !== "UNDERGRADUATE" ? kindLabel(plan.kind) : ""
+    return [head, plan.label, kind].filter(Boolean).join(" · ")
+}
+
+export const groupLabel = (plan, term) => `${planText(plan)} · ${term}. yarıyıl`
+
+export const rowKey = (row) => `${row.planId}-${row.term}`
+
+export const newRow = (planId, term) =>
+    ({ planId, term, students: "", packageCount: "", added: [], removed: [], swapped: [] })
+
+export const offeredMap = (courses) => {
+    const map = {}
+    ;(courses || []).forEach(c => { map[c.code] = c })
+    return map
+}
+
+export const termItems = (detail, term) => {
+    const sem = ((detail && detail.semesters) || []).find(s => s.semester === term)
+    return (sem && sem.items) || []
+}
+
+// Satırın dersleri: plan kalemleri + açılan dersler + kullanıcının ekleyip çıkardıkları.
+export const rowCourses = (items, offered, row) => {
+    const chosen = []
+    const notOffered = []
+    const electives = []
+    const seen = new Set()
+    const push = (code, itemCode, swapTo) => {
+        if (seen.has(code)) return
+        seen.add(code)
+        const c = offered[code]
+        chosen.push({ code, name: c.name, sectionCount: c.sectionCount, itemCode, swapTo })
+    }
+    const missing = []
+    ;(items || []).forEach(item => {
+        if (item.itemType === "ELECTIVE") {
+            electives.push(item.name || item.code)
+            return
+        }
+        const code = item.code || item.alternativeCode
+        if (!code || row.removed.indexOf(code) !== -1) return
+        const alt = item.alternativeCode && item.alternativeCode !== code ? item.alternativeCode : null
+        const hasCode = !!offered[code]
+        const hasAlt = !!(alt && offered[alt])
+        if (hasCode && hasAlt) {
+            const swapped = row.swapped.indexOf(code) !== -1
+            push(swapped ? alt : code, code, swapped ? code : alt)
+        } else if (hasCode || hasAlt) {
+            push(hasCode ? code : alt, code, null)
+        } else {
+            missing.push(alt ? [code, alt] : [code])
+        }
+    })
+    row.added.forEach(code => {
+        if (offered[code]) push(code, null, null)
+        else missing.push([code])
+    })
+    missing.forEach(codes => {
+        const online = codes.map(c => `${c}-O`).find(c => offered[c])
+        if (online && seen.has(online)) return
+        notOffered.push(online ? `${codes[0]} (${online} açık, gerekirse ekleyin)` : codes[0])
+    })
+    return { chosen, notOffered: Array.from(new Set(notOffered)), electives }
+}
+
+const without = (list, value) => list.filter(v => v !== value)
+
+export const removeCourse = (row, course) => {
+    const added = without(row.added, course.code)
+    if (!course.itemCode) return { ...row, added }
+    return { ...row, added, removed: [...without(row.removed, course.itemCode), course.itemCode] }
+}
+
+// Çıkarılmış bir plan dersi geri ekleniyorsa yerine döner, yoksa ek ders olur.
+export const addCourse = (row, items, code) => {
+    const item = (items || []).find(i => i.itemType !== "ELECTIVE"
+        && (i.code === code || i.alternativeCode === code)
+        && row.removed.indexOf(i.code || i.alternativeCode) !== -1)
+    if (!item) return { ...row, added: [...without(row.added, code), code] }
+    const itemCode = item.code || item.alternativeCode
+    const swapped = without(row.swapped, itemCode)
+    if (code !== itemCode) swapped.push(itemCode)
+    return { ...row, removed: without(row.removed, itemCode), swapped }
+}
+
+export const swapCourse = (row, itemCode) => ({
+    ...row,
+    swapped: row.swapped.indexOf(itemCode) !== -1 ? without(row.swapped, itemCode) : [...row.swapped, itemCode],
+})
+
+export const courseMatches = (course, query) => {
+    const needle = normalizeSearch(query)
+    if (!needle) return true
+    return normalizeSearch(`${course.code || course.courseCode} ${course.name || course.courseName || ""}`)
+        .indexOf(needle) !== -1
+}
+
+// rows: [{key, label, students, packageCount (yazılan, "" = otomatik), codes}]
+export const buildRequest = ({ semesterKey: semester, limit, groupSize, rows, caps }) => {
+    const used = new Set()
+    const groups = rows.map(r => {
+        r.codes.forEach(c => used.add(c))
+        return {
+            key: r.key,
+            label: r.label,
+            studentCount: toInt(r.students),
+            packageCount: effectivePackageCount(r, groupSize),
+            courseCodes: r.codes,
+        }
+    })
+    const sectionCaps = {}
+    Object.keys(caps || {}).sort().forEach(code => {
+        const n = toInt(caps[code])
+        if (n && used.has(code)) sectionCaps[code] = n
+    })
+    return { semester, maxConsecutiveHours: toInt(limit), groups, sectionCaps }
+}
+
+// "ENG 101 en çok 30, LIBE 110 en çok 60" ya da boş.
+export const capsText = (sectionCaps) =>
+    Object.keys(sectionCaps || {}).map(code => `${code} en çok ${sectionCaps[code]}`).join(", ")
+
+// "Ayarlar değişti" uyarısı için girdilerin özeti.
+export const inputSignature = (request, groupSize) => JSON.stringify([request, toInt(groupSize)])
+
+export const rowProblems = (row, codes, groupSize) => {
+    const problems = {}
+    if (!inRange(row.students, 1, 5000)) problems.students = "1–5000 arası öğrenci sayısı yazın"
+    if (row.packageCount !== "" && !inRange(row.packageCount, 1, 100)) {
+        problems.packageCount = "1–100 arası yazın"
+    } else if (effectivePackageCount(row, groupSize) > toInt(row.students) && inRange(row.students, 1, 5000)) {
+        problems.packageCount = "Öğrenci sayısından fazla olamaz"
+    } else if (row.packageCount === "" && autoPackageCount(row.students, groupSize) > 100) {
+        problems.packageCount = "100'den çok paket çıkıyor"
+    }
+    if (codes.length === 0) problems.courses = "En az bir ders ekleyin"
+    return problems
+}
+
+const two = (n) => (n < 10 ? "0" + n : String(n))
+
+export const rangeText = (h) => `${DAY_LABELS[h.day] || h.day} ${two(h.start)}–${two(h.end)}`
+
+export const hoursText = (hours) =>
+    hours && hours.length ? hours.map(rangeText).join(", ") : "Saati belli değil"
+
+export const sectionNumber = (sectionCode) => {
+    const text = String(sectionCode || "")
+    return text.slice(text.lastIndexOf("_") + 1)
+}
+
+// Bir grubun bütün kartlarında aynı gün ve saat aralığı kullanılır.
+export const gridRange = (packages) => {
+    let start = null, end = null
+    const used = new Set()
+    ;(packages || []).forEach(p => p.sections.forEach(s => (s.hours || []).forEach(h => {
+        used.add(h.day)
+        if (start === null || h.start < start) start = h.start
+        if (end === null || h.end > end) end = h.end
+    })))
+    if (start === null) return null
+    const days = DAY_ORDER.filter((d, i) => i < 5 || used.has(d))
+    return { days, start, end }
+}
+
+// Aynı şubenin aynı gündeki art arda saatleri tek blok olur.
+export const mergedBlocks = (sections) => {
+    const blocks = []
+    ;(sections || []).forEach(s => {
+        const hours = [...(s.hours || [])].sort((a, b) =>
+            DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day) || a.start - b.start)
+        let last = null
+        hours.forEach(h => {
+            if (last && last.day === h.day && h.start <= last.end) {
+                last.end = Math.max(last.end, h.end)
+                return
+            }
+            last = {
+                day: h.day, start: h.start, end: h.end, courseCode: s.courseCode,
+                courseName: s.courseName, sectionCode: s.sectionCode, rooms: s.rooms || [],
+            }
+            blocks.push(last)
+        })
+    })
+    return blocks
+}
+
+export const inLongRun = (block, longRuns) =>
+    (longRuns || []).some(r => !r.singleBlock && r.day === block.day && block.start >= r.start
+        && block.end <= r.end && r.courseCodes.indexOf(block.courseCode) !== -1)
+
+export const longRunText = (run) => {
+    const length = run.end - run.start
+    return run.singleBlock
+        ? `${rangeText(run)}: ${run.courseCodes.join(" + ")} tek başına ${length} saat, bölünemez`
+        : `${rangeText(run)}: ${run.courseCodes.join(" + ")}, ${length} saat üst üste; sınırı aşıyor`
+}
+
+// Ders -> renk sırası; grubun her kartında aynı ders aynı renktedir.
+export const courseColors = (packages) => {
+    const map = {}
+    let next = 0
+    ;(packages || []).forEach(p => p.sections.forEach(s => {
+        if (map[s.courseCode] === undefined) map[s.courseCode] = PALETTE[next++ % PALETTE.length]
+    }))
+    return map
+}
+
+// Paketler şubelere eşit dağılsa bir şubeye düşecek en çok paket.
+export const fairShare = (sections) =>
+    Math.ceil(sections.reduce((sum, s) => sum + s.packages, 0) / (sections.length || 1))
+
+export const isFailed = (group) => group.status === "CONFLICT" || group.status === "GAVE_UP"
+
+export const summaryCounts = (result) => {
+    const sum = { packages: 0, students: 0, limitRaised: 0, failed: 0, unplaced: 0 }
+    ;((result && result.groups) || []).forEach(g => {
+        sum.packages += g.packages.length
+        g.packages.forEach(p => { sum.students += p.studentCount })
+        if (g.status === "LIMIT_RAISED") sum.limitRaised++
+        if (isFailed(g)) sum.failed++
+        sum.unplaced += g.unplacedPackages || 0
+    })
+    return sum
+}
+
+export const errorText = (status, data) => {
+    if (!status) return "Sunucuya ulaşılamadı."
+    if ((status === 400 || status === 404) && typeof data === "string" && data.trim()) return data
+    return `Beklenmeyen hata (${status}).`
+}
+
+// Saklanan girdiler; bozuk değer -> null, bozuk parçalar atılır.
+export const parseStorage = (raw) => {
+    let data
+    try {
+        data = JSON.parse(raw)
+    } catch (e) {
+        return null
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return null
+    const text = (v, fallback) => (typeof v === "string" && /^\d{0,6}$/.test(v) ? v : fallback)
+    const strings = (v) => (Array.isArray(v) ? v.filter(x => typeof x === "string") : [])
+    const seen = new Set()
+    const rows = []
+    ;(Array.isArray(data.rows) ? data.rows : []).forEach(r => {
+        if (!r || typeof r.planId !== "number" || !(Number.isInteger(r.term) && r.term >= 1 && r.term <= 8)) return
+        const key = rowKey(r)
+        if (seen.has(key)) return
+        seen.add(key)
+        rows.push({
+            planId: r.planId, term: r.term,
+            students: text(r.students, ""), packageCount: text(r.packageCount, ""),
+            added: strings(r.added), removed: strings(r.removed), swapped: strings(r.swapped),
+        })
+    })
+    const caps = {}
+    if (data.caps && typeof data.caps === "object") {
+        Object.keys(data.caps).forEach(code => {
+            const cap = text(data.caps[code], "")
+            if (cap && !isBadCap(cap)) caps[code] = cap
+        })
+    }
+    return {
+        semesterKey: typeof data.semesterKey === "string" && /^\d{4}-\d{3}$/.test(data.semesterKey)
+            ? data.semesterKey : null,
+        limit: text(data.limit, DEFAULT_LIMIT),
+        groupSize: text(data.groupSize, DEFAULT_GROUP_SIZE),
+        rows,
+        caps,
+    }
+}
+
+// "0000" yılı deneme (tutorial) dönemidir; en yeni dönem başta.
+export const realSemesters = (semesters) =>
+    (semesters || []).filter(s => s.year !== "0000")
+        .sort((a, b) => `${b.year}${b.code}`.localeCompare(`${a.year}${a.code}`))
+
+export const defaultTerm = (semester) => (semester && semester.code === "002" ? 2 : 1)
+
+export const prefersReducedMotion = () =>
+    typeof window !== "undefined" && !!window.matchMedia
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+export const scrollToElement = (el) => {
+    if (el && el.scrollIntoView) {
+        el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" })
+    }
+}

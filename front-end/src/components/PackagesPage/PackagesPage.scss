@@ -1,0 +1,197 @@
+// Ortak düzen StudentsPage.scss içindeki .students-page kurallarından gelir.
+.packages-page {
+  .muted { color: #616161; }
+  .small { font-size: 0.8rem; }
+
+  .students-container > *,
+  .page-header { min-width: 0; }
+
+  button:focus-visible,
+  .MuiButton-root:focus-visible,
+  .MuiChip-root:focus-visible,
+  .MuiTab-root:focus-visible,
+  .MuiIconButton-root:focus-visible,
+  .MuiAccordionSummary-root:focus-visible,
+  .results-title:focus-visible {
+    outline: 2px solid #1a56a0;
+    outline-offset: 2px;
+  }
+
+  .MuiButton-label, .MuiTab-wrapper { text-transform: none; }
+
+  .center-box {
+    display: flex;
+    justify-content: center;
+    padding: 16px 0;
+  }
+
+  .empty-text { padding: 16px 0; }
+
+  .settings-row { align-items: flex-start; }
+  .filters .filter-select { min-width: 200px; max-width: 100%; }
+  .filters .filter-search { min-width: 240px; }
+  .number-field { width: 170px; }
+  .number-field.wide { width: 250px; }
+
+  .add-bar { align-items: flex-start; }
+  .plan-picker { flex: 1 1 320px; min-width: 0; }
+  .term-select { width: 110px; }
+
+  .group-row {
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 12px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .group-row-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .group-title { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+  .group-numbers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px;
+    > p { margin-top: 10px; }
+  }
+  .course-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    .MuiChip-root { max-width: 100%; }
+  }
+  .course-adder { width: 360px; max-width: 100%; }
+
+  .generate-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .result-alert { margin: 8px 0; }
+  .results-title:focus { outline: none; }
+  .results-title:focus-visible { outline: 2px solid #1a56a0; }
+  .result-tabs { border-bottom: 1px solid #e0e0e0; margin-top: 12px; }
+
+  .chip-warning { background: #ffe0b2; color: #5d3200; }
+  .chip-error { background: #ffcdd2; color: #7f0000; }
+
+  .MuiAccordionSummary-content { min-width: 0; }
+  .group-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    min-width: 0;
+  }
+  .group-body {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .package-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 16px;
+  }
+  .package-card { padding: 12px; min-width: 0; }
+  .package-title { font-weight: 600; }
+
+  .week-grid {
+    display: grid;
+    column-gap: 2px;
+    margin: 8px 0;
+    font-size: 10px;
+    line-height: 1.2;
+    color: #1a1a1a;
+  }
+  .week-day { text-align: center; font-weight: 600; padding-bottom: 2px; }
+  .week-hour { color: #616161; }
+  .week-line { border-top: 1px solid #e0e0e0; }
+  .week-block {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    white-space: nowrap;
+    min-width: 0;
+    margin: 1px 0;
+    border-radius: 3px;
+  }
+  .week-block.long-run {
+    outline: 2px solid #e65100;
+    outline-offset: -2px;
+  }
+
+  .section-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+    li { display: flex; gap: 8px; margin-top: 6px; }
+  }
+  .color-dot {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-top: 3px;
+    border-radius: 50%;
+    border: 1px solid #757575;
+  }
+
+  .long-run-line {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 0.85rem;
+    color: #424242;
+  }
+  .long-run-line.over { color: #a84300; }
+
+  .usage-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 160px; }
+  .usage-zero { color: #616161; border-style: dashed; }
+  .usage-over { font-weight: 700; border-color: #424242; }
+  .cap-field { width: 120px; }
+
+  @media (max-width: 599px) {
+    .section-card { padding: 12px; }
+    .filters { flex-direction: column; align-items: stretch; }
+    .filters .filter-select,
+    .filters .filter-search,
+    .number-field.wide,
+    .term-select { min-width: 0; width: 100%; }
+    .plan-picker { flex: none; width: 100%; }
+    .course-adder { width: 100%; }
+    .number-field { width: 130px; }
+    .group-row { padding: 8px; }
+    .MuiAccordionSummary-root { padding: 0 8px; }
+    .MuiAccordionDetails-root { padding: 8px; }
+    .package-grid { grid-template-columns: minmax(0, 1fr); }
+    .package-card { padding: 8px; }
+    .week-grid { font-size: 9px; }
+    .usage-table .MuiTableCell-root { padding: 6px 4px; }
+    .usage-chips { min-width: 120px; }
+    .cap-field { width: 90px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
