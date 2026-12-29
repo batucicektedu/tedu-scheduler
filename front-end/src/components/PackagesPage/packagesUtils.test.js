@@ -428,6 +428,10 @@ test("boşluk uyarısı ve ölçüsü", () => {
     expect(overGaps({ maxGapHours: 2, maxIdleHours: 8 }, group)).toBe("Boşluk sınırı 2 pakette tutturulamadı: "
         + "Paket 1 (en uzun 4 saat), Paket 3 (haftalık toplam 9 saat). Bu derslerle daha iyisi bulunamadı.")
     expect(overGaps({}, group)).toBe("")
+    const full = /ya dersler izin vermiyor ya da uygun şubeler dolu\.$/
+    expect(overGaps({ maxGapHours: 2, useCapacities: true }, group)).toMatch(full)
+    expect(overGaps({ maxGapHours: 2, sectionUsage: [{ cap: 20 }] }, group)).toMatch(full)
+    expect(overGaps({ maxGapHours: 2, sectionUsage: [{ cap: null }] }, group)).not.toMatch(full)
     const after = pack(1, [], { longestGap: 2 })
     expect(metricChanges(pack(1, [], { longestGap: 3 }), after)[3])
         .toEqual({ label: "En uzun boşluk", from: 3, to: 2, trend: "better" })

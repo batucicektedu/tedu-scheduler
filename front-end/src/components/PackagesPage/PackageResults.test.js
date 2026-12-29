@@ -20,7 +20,7 @@ test("boşluk sınırını aşan paket kartta ve uyarıda yazılır", () => {
     window.HTMLElement.prototype.scrollIntoView = () => {}
     render(<PackageResults result={result} runId={1} semester="2026-001" stale={false} caps={{}} appliedCount={0}/>)
     expect(screen.getByText("sınır 2")).toBeInTheDocument()
-    expect(screen.getByText(/En uzun boşluk 4 saat/)).toBeInTheDocument()
+    expect(screen.getByText(/en uzun boşluk 4 saat/)).toBeInTheDocument()
     expect(screen.getByText("Boşluk sınırı 1 pakette tutturulamadı: Paket 1 (en uzun 4 saat). "
         + "Bu derslerle daha iyisi bulunamadı.")).toBeInTheDocument()
 })

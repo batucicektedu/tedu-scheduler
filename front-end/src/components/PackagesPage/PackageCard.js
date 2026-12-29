@@ -43,7 +43,7 @@ const PackageCard = ({
             {`${pkg.dayCount} gün · ${pkg.idleHours} boş saat`}
             <LimitChip value={pkg.idleHours} limit={maxIdle}/>
             {` · en uzun ${pkg.longestRun} saat üst üste`}
-            {typeof pkg.longestGap === "number" && ` · En uzun boşluk ${pkg.longestGap} saat`}
+            {typeof pkg.longestGap === "number" && ` · en uzun boşluk ${pkg.longestGap} saat`}
             <LimitChip value={pkg.longestGap} limit={maxGap}/>
         </Typography>
         {pkg.sameAs != null && (

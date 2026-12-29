@@ -510,7 +510,12 @@ export const overGaps = (result, group) => {
         if (reasons.length) over.push(`Paket ${p.no} (${reasons.join(", ")})`)
     })
     if (!over.length) return ""
-    return `Boşluk sınırı ${over.length} pakette tutturulamadı: ${over.join(", ")}. Bu derslerle daha iyisi bulunamadı.`
+    // Şube sınırı varken uygun program olsa da şubesi dolu olabilir.
+    const limited = result.useCapacities || (result.sectionUsage || []).some(u => hasNumber(u.cap))
+    const reason = limited
+        ? "Daha iyisi bulunamadı: ya dersler izin vermiyor ya da uygun şubeler dolu."
+        : "Bu derslerle daha iyisi bulunamadı."
+    return `Boşluk sınırı ${over.length} pakette tutturulamadı: ${over.join(", ")}. ${reason}`
 }
 
 export const capacityPlaceholder = (sections) => {
