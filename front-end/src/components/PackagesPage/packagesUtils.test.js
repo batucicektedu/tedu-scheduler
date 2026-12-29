@@ -1,8 +1,11 @@
 import {
-    capsText, fairShare,
+    capsText, cardColumns, cardMinWidth, fairShare,
     addCourse, autoPackageCount, buildRequest, courseColors, errorText, gridRange, hoursText, inLongRun,
     inputSignature, isBadCap, longRunText, mergedBlocks, newRow, offeredMap, parseStorage, removeCourse,
     rowCourses, rowProblems, summaryCounts, swapCourse,
+    addBlocked, blockText, clockText, DEFAULT_WINDOW, isAllowed, normalizeWindow, removeBlocked, toggleDay,
+    windowProblem, sharedPackages,
+    applyScenario, changeLines, markSame, metricChanges, scenarioPacks, scenarioTitle,
 } from "./packagesUtils"
 
 const offered = offeredMap(["CMPE 113", "TUR 101", "TUR 150", "ELL 403-O"]
@@ -133,7 +136,7 @@ test("özet sayıları", () => {
             { status: "CONFLICT", unplacedPackages: 0, packages: [] },
         ],
     }
-    expect(summaryCounts(result)).toEqual({ packages: 2, students: 45, limitRaised: 1, failed: 1, unplaced: 1 })
+    expect(summaryCounts(result)).toEqual({ packages: 2, students: 45, limitRaised: 1, failed: 1, unplaced: 1, shared: 0 })
 })
 
 test("capsText", () => {
@@ -146,4 +149,189 @@ test("fairShare", () => {
     expect(fairShare(sections(2, 1, 1, 2))).toBe(2)
     expect(fairShare(sections(1, 0, 0))).toBe(1)
     expect(fairShare([])).toBe(0)
+})
+
+test("cardColumns: satırlar olabildiğince dolu", () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(cardColumns)).toEqual([1, 1, 2, 3, 4, 3, 3, 4, 4, 3, 4, 4])
+    expect(cardMinWidth(6)).toBe("max(340px, calc((100% - 33px) / 3))")
+})
+
+test("saat ve aralık yazısı", () => {
+    expect(clockText(9)).toBe("09:00")
+    expect(clockText(18)).toBe("18:00")
+    expect(blockText({ day: "Fr", start: 12, end: 14 })).toBe("Cuma 12:00–14:00")
+})
+
+test("gün açıp kapatma sırayı korur", () => {
+    const off = toggleDay(DEFAULT_WINDOW, "Tu")
+    expect(off.days).toEqual(["Mo", "We", "Th", "Fr"])
+    expect(toggleDay(toggleDay(off, "Sat"), "Tu").days).toEqual(["Mo", "Tu", "We", "Th", "Fr", "Sat"])
+    expect(DEFAULT_WINDOW.days).toEqual(["Mo", "Tu", "We", "Th", "Fr"])
+})
+
+test("aralık ekleme birleştirir ve sıralar; silme", () => {
+    const blocked = (...list) => list.reduce((w, [day, start, end]) => addBlocked(w, { day, start, end }),
+        { ...DEFAULT_WINDOW, blocked: [] }).blocked.map(b => [b.day, b.start, b.end])
+    expect(blocked(["Fr", 12, 14], ["Fr", 12, 14])).toEqual([["Fr", 12, 14]])
+    expect(blocked(["Fr", 12, 14], ["Fr", 14, 15])).toEqual([["Fr", 12, 15]])
+    expect(blocked(["Fr", 9, 10], ["Fr", 12, 13], ["Fr", 10, 12])).toEqual([["Fr", 9, 13]])
+    expect(blocked(["Fr", 15, 16], ["Mo", 12, 13], ["Fr", 9, 10])).toEqual([["Mo", 12, 13], ["Fr", 9, 10], ["Fr", 15, 16]])
+    expect(blocked(["Fr", 14, 14])).toEqual([])
+    expect(removeBlocked(DEFAULT_WINDOW, 0).blocked).toEqual([])
+    expect(DEFAULT_WINDOW.blocked).toHaveLength(1)
+})
+
+test("saat penceresi denetimi ve izinli saatler", () => {
+    expect(windowProblem(DEFAULT_WINDOW)).toBe("")
+    expect(windowProblem({ ...DEFAULT_WINDOW, days: [] })).toBe("En az bir gün seçin.")
+    expect(windowProblem({ ...DEFAULT_WINDOW, end: 9 })).toBe("Bitiş başlangıçtan sonra olmalı.")
+    expect([11, 12, 13, 14].map(h => isAllowed(DEFAULT_WINDOW, "Fr", h))).toEqual([true, false, false, true])
+    expect([8, 9, 17, 18].map(h => isAllowed(DEFAULT_WINDOW, "Mo", h))).toEqual([false, true, true, false])
+    expect(isAllowed(DEFAULT_WINDOW, "Sat", 10)).toBe(false)
+    expect(isAllowed(null, "Sun", 3)).toBe(true)
+})
+
+test("bozuk saat penceresi varsayılana döner", () => {
+    const bad = [undefined, null, "x", {}, { ...DEFAULT_WINDOW, days: [] }, { ...DEFAULT_WINDOW, days: ["Xx"] },
+        { ...DEFAULT_WINDOW, start: "9" }, { ...DEFAULT_WINDOW, end: 9 }, { ...DEFAULT_WINDOW, start: 3 },
+        { ...DEFAULT_WINDOW, blocked: [null] }, { ...DEFAULT_WINDOW, blocked: "x" }]
+    bad.forEach(raw => expect(normalizeWindow(raw)).toEqual(DEFAULT_WINDOW))
+    expect(normalizeWindow({ days: ["Sat", "Mo"], start: 8, end: 20, blocked: null }))
+        .toEqual({ days: ["Mo", "Sat"], start: 8, end: 20, blocked: [] })
+})
+
+test("saat penceresi olmayan eski kayıt öteki alanları korur", () => {
+    const saved = parseStorage(JSON.stringify({
+        semesterKey: "2026-001", limit: "4", rows: [{ planId: 1, term: 1, students: "40" }], caps: { A: "5" },
+    }))
+    expect(saved.timeWindow).toEqual(DEFAULT_WINDOW)
+    expect(saved.limit).toBe("4")
+    expect(saved.rows).toHaveLength(1)
+    expect(saved.rows[0].students).toBe("40")
+    expect(saved.caps).toEqual({ A: "5" })
+})
+
+test("istek saat penceresini taşır, değişince özet değişir", () => {
+    const input = { semesterKey: "2026-001", limit: "3", groupSize: "25", rows: [], caps: {} }
+    const request = buildRequest({ ...input, timeWindow: DEFAULT_WINDOW })
+    expect(request.timeWindow).toEqual(DEFAULT_WINDOW)
+    const changed = buildRequest({ ...input, timeWindow: toggleDay(DEFAULT_WINDOW, "Sat") })
+    expect(inputSignature(request, "25")).not.toBe(inputSignature(changed, "25"))
+})
+
+test("küçükleri birleştirme: istek yalnız açıkken değişir", () => {
+    const row = (key, students, packageCount) => ({ key, label: key, students, packageCount, codes: ["A 1"] })
+    const input = {
+        semesterKey: "2026-001", limit: "3", groupSize: "25", caps: {}, timeWindow: DEFAULT_WINDOW,
+        rows: [row("a", "45", ""), row("b", "40", "4")],
+    }
+    const off = buildRequest(input)
+    expect(Object.keys(buildRequest({ ...input, mergeSmall: false }))).toEqual(Object.keys(off))
+    expect("mergeSmall" in off || "packageSize" in off).toBe(false)
+    expect(off.groups.map(g => g.packageCount)).toEqual([2, 4])
+    const on = buildRequest({ ...input, mergeSmall: true })
+    expect(on.mergeSmall).toBe(true)
+    expect(on.packageSize).toBe(25)
+    expect(on.groups.map(g => g.packageCount)).toEqual([null, 4])
+    expect(inputSignature(on, "25")).not.toBe(inputSignature(off, "25"))
+})
+
+test("birleştirme seçimi saklanır, bozuk değer kapalıdır", () => {
+    expect(parseStorage('{"mergeSmall":true}').mergeSmall).toBe(true)
+    expect(parseStorage('{"mergeSmall":"true"}').mergeSmall).toBe(false)
+    expect(parseStorage("{}").mergeSmall).toBe(false)
+})
+
+test("ortak paket bir kez sayılır, numarasına göre sıralanır", () => {
+    const first = { no: 1, totalStudents: 24, commonCourses: ["ENG 101"], members: [] }
+    const second = { no: 2, totalStudents: 20, commonCourses: [], members: [] }
+    const group = (...packages) => ({ status: "OK", packages })
+    const result = {
+        groups: [
+            group({ studentCount: 25, shared: null }, { studentCount: 10, shared: second }),
+            group({ studentCount: 14, shared: first }),
+            group({ studentCount: 10, shared: { ...first } }, { studentCount: 10, shared: { ...second } }),
+        ],
+    }
+    expect(sharedPackages(result).map(s => s.no)).toEqual([1, 2])
+    expect(summaryCounts(result)).toMatchObject({ packages: 3, students: 69, shared: 2 })
+    expect(sharedPackages({ groups: [group({ studentCount: 5 })] })).toEqual([])
+    expect(sharedPackages(null)).toEqual([])
+})
+
+const section = (courseCode, no, start = 9, extra = {}) => ({
+    courseCode, courseName: courseCode, sectionCode: `${courseCode}_${no}`,
+    hours: [{ day: "Tu", start, end: start + 2 }], rooms: [], ...extra,
+})
+const pack = (no, sections, extra = {}) => ({
+    no, studentCount: 10, dayCount: 3, idleHours: 4, longestRun: 2, sameAs: null, longRuns: [], shared: null,
+    sections, ...extra,
+})
+const change = (groupKey, before, after, target = false) => ({
+    groupKey, label: `Program ${groupKey}`, packageNo: before.no, target, changedCourses: ["ENG 101"], before, after,
+})
+
+test("aynı program ilk paketin numarasıyla işaretlenir", () => {
+    const list = [
+        pack(1, [section("ENG 101", "01")], { sameAs: 3 }),
+        pack(3, [section("ENG 101", "02")]),
+        pack(4, [section("ENG 101", "01")]),
+    ]
+    expect(markSame(list).map(p => p.sameAs)).toEqual([null, null, 1])
+})
+
+test("öneri uygulanır: gruplarda paketler ve kullanım satırları değişir, girdi aynı kalır", () => {
+    const shared = { no: 1, totalStudents: 20, commonCourses: ["ENG 101"], members: [] }
+    const a1 = pack(1, [section("ENG 101", "01")])
+    const a2 = pack(2, [section("ENG 101", "02")])
+    const b1 = pack(1, [section("ENG 101", "01")], { shared })
+    const c1 = pack(1, [section("ENG 101", "01")], { shared })
+    const result = {
+        semesterName: "Güz",
+        groups: [
+            { key: "a", packages: [a1, a2] }, { key: "b", packages: [b1] }, { key: "c", packages: [c1] },
+            { key: "d", packages: [pack(1, [section("ENG 101", "02")])] },
+        ],
+        sectionUsage: [{ courseCode: "ENG 101", totalStudents: 1 }, { courseCode: "MATH 101", totalStudents: 2 }],
+    }
+    const copy = JSON.parse(JSON.stringify(result))
+    const moved = (p) => ({ ...p, sections: [section("ENG 101", "02")] })
+    const next = applyScenario(result, {
+        sectionUsage: [{ courseCode: "ENG 101", totalStudents: 9 }],
+        changes: [change("a", a1, moved(a1), true), change("b", b1, moved(b1)), change("c", c1, moved(c1))],
+    })
+    expect(next.groups.map(g => g.packages[0].sections[0].sectionCode))
+        .toEqual(["ENG 101_02", "ENG 101_02", "ENG 101_02", "ENG 101_02"])
+    expect(next.groups[0].packages.map(p => p.sameAs)).toEqual([null, 1])
+    expect(next.groups[1].packages[0].shared).toEqual(shared)
+    expect(next.groups[3]).toBe(result.groups[3])
+    expect(next.sectionUsage).toEqual([{ courseCode: "ENG 101", totalStudents: 9 }, result.sectionUsage[1]])
+    expect(next.semesterName).toBe("Güz")
+    expect(result).toEqual(copy)
+})
+
+test("öneri başlığı: değişim, ortak paketler ve yalnız bu paket", () => {
+    const shared = (no) => ({ shared: { no } })
+    const make = (type, ...changes) => ({ no: 1, type, courseCodes: ["ENG 101", "LIBE 110"], changes })
+    const entry = (key, no, extra, target) => change(key, pack(no, [], extra), pack(no, [], extra), target)
+    const head = "Öneri 1 · ENG 101, LIBE 110 · "
+    expect(scenarioTitle(make("SWAP", entry("a", 2, {}, true), entry("b", 3, {}))))
+        .toBe(`${head}Program b Paket 3 ile değişim`)
+    expect(scenarioTitle(make("SWAP", entry("a", 2, shared(1), true), entry("c", 1, shared(1)), entry("b", 3, shared(4)))))
+        .toBe(`${head}Ortak paket 4 ile değişim`)
+    const swap = make("SWAP", entry("a", 2, {}, true), entry("b", 3, {}))
+    expect(scenarioTitle({ ...swap, extraCourses: ["TUR 101"], extraIn: "OTHER" }))
+        .toBe(`${head}Program b Paket 3 ile değişim; karşı paketin TUR 101 şubesi de değişir`)
+    expect(scenarioTitle(make("SOLO", entry("a", 2, {}, true)))).toBe(`${head}yalnız bu paket değişir`)
+    expect(scenarioTitle(make("SOLO", entry("a", 2, shared(1), true)))).toBe(`${head}yalnız bu ortak paket değişir`)
+})
+
+test("değişen ders satırı ve ölçüler", () => {
+    const before = pack(1, [section("ENG 101", "03")])
+    const after = pack(1, [section("ENG 101", "14", 11, { outsideWindow: true })], { dayCount: 2, idleHours: 6 })
+    const entry = change("a", before, after, true)
+    expect(changeLines(entry)).toEqual(["ENG 101: 03 (Sal 09–11) → 14 (Sal 11–13; ders saatleri dışında)"])
+    expect(metricChanges(before, after).map(m => [m.from, m.to, m.trend]))
+        .toEqual([[3, 2, "better"], [4, 6, "worse"], [2, 2, "same"]])
+    expect(scenarioPacks({ changes: [entry] })).toEqual([before, after])
 })

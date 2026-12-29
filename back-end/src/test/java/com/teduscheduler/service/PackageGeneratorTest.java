@@ -170,6 +170,115 @@ public class PackageGeneratorTest {
         assertEquals(Arrays.asList(5, 5, 5, 4, 4), sizes);
     }
 
+    private static PackageGenerator.Group auto(String key, int students, int packages, int each, String... courses) {
+        return new PackageGenerator.Group(key, Arrays.asList(courses), students, packages, each);
+    }
+
+    private static List<PackageGenerator.GroupResult> merged(List<PackageGenerator.Section> sections, int size,
+                                                             Map<String, Integer> caps,
+                                                             PackageGenerator.Group... groups) {
+        return PackageGenerator.generate(sections, Arrays.asList(groups), 3, caps,
+                new PackageGenerator.Options(true, size));
+    }
+
+    private static Map<String, Integer> none() {
+        return Collections.<String, Integer>emptyMap();
+    }
+
+    private static List<Integer> sizes(PackageGenerator.GroupResult r) {
+        List<Integer> sizes = new ArrayList<>();
+        for (PackageGenerator.Pack p : r.packages) sizes.add(p.size);
+        return sizes;
+    }
+
+    @Test
+    public void mergeOffIsTheOldResult() {
+        List<PackageGenerator.Group> groups = Arrays.asList(auto("a", 12, 1, 25, "A", "B"),
+                auto("b", 10, 1, 25, "A", "B"));
+        for (PackageGenerator.GroupResult r : PackageGenerator.generate(mixed(), groups, 3,
+                Collections.singletonMap("A", 15), new PackageGenerator.Options(false, 25))) {
+            for (PackageGenerator.Pack p : r.packages) assertNull(p.shared);
+        }
+        List<PackageGenerator.Group> typed = Arrays.asList(group(60, 6, "A", "B", "C"), group(31, 4, "C", "A"));
+        StringBuilder out = new StringBuilder();
+        for (PackageGenerator.GroupResult r : PackageGenerator.generate(mixed(), typed, 3,
+                Collections.singletonMap("A", 50), new PackageGenerator.Options(false, 0))) {
+            for (PackageGenerator.Pack p : r.packages) out.append(p.no).append(':').append(p.size).append(codes(p));
+            out.append('|').append(r.unplaced.size()).append(';');
+        }
+        assertEquals(snapshot(), out.toString());
+    }
+
+    @Test
+    public void halfCommonSmallGroupsShareOnePackage() {
+        // B ve C çakışıyor: yalnız farklı üyelerin dersi oldukları için aynı pakette olabilirler
+        List<PackageGenerator.GroupResult> r = merged(Arrays.asList(sec("A", "01", "Mo 9-11"),
+                sec("A", "02", "Tu 9-11"), sec("B", "01", "We 9-11"), sec("C", "01", "We 9-11")), 25, none(),
+                auto("a", 14, 1, 25, "A", "B"), auto("b", 10, 1, 25, "A", "C"));
+        PackageGenerator.Pack a = r.get(0).packages.get(0);
+        PackageGenerator.Pack b = r.get(1).packages.get(0);
+        assertSame(a.shared, b.shared);
+        assertEquals(1, a.shared.no);
+        assertEquals(24, a.shared.students);
+        assertEquals(Collections.singletonList("A"), a.shared.commonCourses);
+        assertEquals("b", a.shared.members.get(1).key);
+        assertEquals(14, a.size);
+        assertEquals(10, b.size);
+        assertEquals(codes(a).get(0), codes(b).get(0));
+        assertEquals("B_01", codes(a).get(1));
+        assertEquals("C_01", codes(b).get(1));
+    }
+
+    @Test
+    public void overlapInsideOneMemberBlocksMerging() {
+        // ortak ders A'nın iki şubesi: biri a'nın B'siyle, öteki b'nin C'siyle çakışıyor
+        List<PackageGenerator.GroupResult> r = merged(Arrays.asList(sec("A", "01", "Mo 9-11"),
+                sec("A", "02", "Tu 9-11"), sec("B", "01", "Mo 9-11"), sec("C", "01", "Tu 9-11")), 25, none(),
+                auto("a", 14, 1, 25, "A", "B"), auto("b", 10, 1, 25, "A", "C"));
+        assertNull(r.get(0).packages.get(0).shared);
+        assertNull(r.get(1).packages.get(0).shared);
+    }
+
+    @Test
+    public void notMergedWhenTooDifferentTooBigOtherLimitOrTyped() {
+        List<PackageGenerator.Section> sections = Arrays.asList(sec("A", "01", "Mo 9-11"), sec("B", "01", "Tu 9-11"),
+                sec("C", "01", "We 9-11"), sec("D", "01", "Th 9-11"), sec("E", "01", "Fr 9-11"),
+                sec("F", "01", "Mo 11-13"));
+        // üç dersten biri ortak: yarıdan az
+        assertNull(merged(sections, 25, none(), auto("a", 5, 1, 25, "A", "B", "C"),
+                auto("b", 5, 1, 25, "A", "D", "E")).get(0).packages.get(0).shared);
+        assertNull(merged(sections, 25, none(), auto("a", 15, 1, 25, "A"), auto("b", 11, 1, 25, "A"))
+                .get(0).packages.get(0).shared);
+        // A ve F arka arkaya 4 saat: b'nin sınırı yükselir
+        List<PackageGenerator.GroupResult> raised = merged(sections, 25, none(), auto("a", 5, 1, 25, "A"),
+                auto("b", 5, 1, 25, "A", "F"));
+        assertEquals(4, raised.get(1).limit);
+        assertNull(raised.get(0).packages.get(0).shared);
+        assertNull(merged(sections, 25, none(), auto("a", 5, 1, 25, "A"), group(5, 1, "A"))
+                .get(0).packages.get(0).shared);
+    }
+
+    @Test
+    public void guestJoinsTheLastPackageOfALargeGroup() {
+        List<PackageGenerator.GroupResult> r = merged(Collections.singletonList(sec("A", "01", "Mo 9-11")), 25,
+                none(), auto("a", 45, 2, 25, "A"), auto("b", 5, 1, 25, "A"));
+        assertEquals(Arrays.asList(25, 20), sizes(r.get(0)));
+        assertNull(r.get(0).packages.get(0).shared);
+        assertEquals(2, r.get(0).packages.get(1).no);
+        assertSame(r.get(0).packages.get(1).shared, r.get(1).packages.get(0).shared);
+        assertEquals(25, r.get(1).packages.get(0).shared.students);
+    }
+
+    @Test
+    public void mergeModeNeverRemovesAPackage() {
+        List<PackageGenerator.GroupResult> r = merged(Collections.singletonList(sec("A", "01", "Mo 9-11")), 25,
+                Collections.singletonMap("A", 10), auto("a", 30, 2, 25, "A"), group(20, 2, "A"));
+        assertEquals(Arrays.asList(15, 15), sizes(r.get(0)));
+        assertEquals(Arrays.asList(10, 10), sizes(r.get(1)));
+        assertTrue(r.get(0).unplaced.isEmpty());
+        assertTrue(r.get(1).unplaced.isEmpty());
+    }
+
     @Test
     public void sameInputGivesSameOutput() {
         assertEquals(snapshot(), snapshot());

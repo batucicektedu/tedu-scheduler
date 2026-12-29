@@ -33,6 +33,9 @@ public class CoursePackageRequest {
     private Integer maxConsecutiveHours;
     private List<Group> groups;
     private Map<String, Integer> sectionCaps;
+    private CoursePackageTimeWindow timeWindow;
+    private Boolean mergeSmall;
+    private Integer packageSize;
 
     public String getSemester() { return semester; }
     public void setSemester(String semester) { this.semester = semester; }
@@ -42,4 +45,10 @@ public class CoursePackageRequest {
     public void setGroups(List<Group> groups) { this.groups = groups; }
     public Map<String, Integer> getSectionCaps() { return sectionCaps; }
     public void setSectionCaps(Map<String, Integer> sectionCaps) { this.sectionCaps = sectionCaps; }
+    public CoursePackageTimeWindow getTimeWindow() { return timeWindow; }
+    public void setTimeWindow(CoursePackageTimeWindow timeWindow) { this.timeWindow = timeWindow; }
+    public Boolean getMergeSmall() { return mergeSmall; }
+    public void setMergeSmall(Boolean mergeSmall) { this.mergeSmall = mergeSmall; }
+    public Integer getPackageSize() { return packageSize; }
+    public void setPackageSize(Integer packageSize) { this.packageSize = packageSize; }
 }

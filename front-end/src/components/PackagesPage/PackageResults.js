@@ -6,10 +6,13 @@ import {
 import { Alert } from "@material-ui/lab";
 import { ExpandMore, GetApp } from "@material-ui/icons";
 import PackageCard from "./PackageCard";
+import AlternativesDialog from "./AlternativesDialog";
 import SectionUsageTable from "./SectionUsageTable";
-import { courseColors, gridRange, isFailed, prefersReducedMotion, summaryCounts } from "./packagesUtils";
+import {
+    cardMinWidth, courseColors, gridRange, isFailed, membersText, prefersReducedMotion, sharedPackages, summaryCounts,
+} from "./packagesUtils";
 
-const GroupBody = ({ group }) => {
+const GroupBody = ({ group, timeWindow, onSuggest, suggestBlocked }) => {
     const range = useMemo(() => gridRange(group.packages), [group])
     const colors = useMemo(() => courseColors(group.packages), [group])
     return (
@@ -19,14 +22,23 @@ const GroupBody = ({ group }) => {
                     {group.messages.map((m, i) => <div key={i}>{m}</div>)}
                 </Alert>
             )}
-            <div className="package-grid">
-                {group.packages.map(p => <PackageCard key={p.no} pkg={p} range={range} colors={colors}/>)}
+            {group.notes && group.notes.length > 0 && (
+                <Alert severity="info">
+                    {group.notes.map((n, i) => <div key={i}>{n}</div>)}
+                </Alert>
+            )}
+            <div className="package-grid" style={{ "--card-min": cardMinWidth(group.packages.length) }}>
+                {group.packages.map(p => (
+                    <PackageCard key={p.no} pkg={p} groupKey={group.key} programme={group.label} range={range}
+                                 colors={colors} timeWindow={timeWindow} onSuggest={onSuggest}
+                                 suggestBlocked={suggestBlocked}/>
+                ))}
             </div>
         </div>
     )
 }
 
-const GroupAccordion = memo(({ group, expanded, onToggle }) => (
+const GroupAccordion = memo(({ group, expanded, onToggle, timeWindow, onSuggest, suggestBlocked }) => (
     <Accordion variant="outlined" expanded={expanded} TransitionProps={{ unmountOnExit: true }}
                onChange={(e, open) => onToggle(group.key, open)}>
         <AccordionSummary expandIcon={<ExpandMore/>}>
@@ -38,30 +50,57 @@ const GroupAccordion = memo(({ group, expanded, onToggle }) => (
                 {group.status === "LIMIT_RAISED" && <Chip size="small" className="chip-warning" label="Sınır aşıldı"/>}
                 {isFailed(group) && <Chip size="small" className="chip-error" label="Paket çıkmadı"/>}
                 {group.unplacedPackages > 0 && <Chip size="small" className="chip-warning" label="Yerleşmeyen var"/>}
+                {sharedPackages({ groups: [group] }).map(s => (
+                    <Chip key={s.no} size="small" variant="outlined" label={`Ortak paket ${s.no}`}/>
+                ))}
             </div>
         </AccordionSummary>
         <AccordionDetails>
-            <GroupBody group={group}/>
+            <GroupBody group={group} timeWindow={timeWindow} onSuggest={onSuggest} suggestBlocked={suggestBlocked}/>
         </AccordionDetails>
     </Accordion>
 ))
+
+const SharedList = ({ list }) => (
+    <div className="shared-block">
+        <Typography variant="subtitle1" component="h3" className="shared-title">Ortak paketler</Typography>
+        <div className="shared-grid">
+            {list.map(s => (
+                <Paper key={s.no} variant="outlined" className="shared-card">
+                    <Typography variant="subtitle2" component="h4">
+                        {`Ortak paket ${s.no} · ${s.totalStudents} öğrenci`}
+                    </Typography>
+                    <ul>
+                        {(s.members || []).map(m => <li key={m.key}>{membersText([m])}</li>)}
+                    </ul>
+                    <Typography variant="body2" className="muted">
+                        {`Ortak dersler: ${(s.commonCourses || []).join(", ")}`}
+                    </Typography>
+                </Paper>
+            ))}
+        </div>
+    </div>
+)
 
 const hasMessages = (g) => !!(g.messages && g.messages.length > 0)
 
 // runId her başarılı üretimde artar: başlığa kaydırılır ve süzgeçler sıfırlanır.
 const PackageResults = ({
-    result, runId, stale, generating, onRegenerate, onExport, exporting, exportError, caps, onCapChange,
+    result, runId, semester, stale, generating, onRegenerate, onExport, exporting, exportError, caps, onCapChange,
+    appliedCount, onApply, onUndo,
 }) => {
     const [tab, setTab] = useState(0)
     const [filter, setFilter] = useState("all")
     const [onlyWarnings, setOnlyWarnings] = useState(false)
     const [open, setOpen] = useState({})
+    const [suggestFor, setSuggestFor] = useState(null)
     const headingRef = useRef(null)
 
     useEffect(() => {
         setFilter("all")
         setOnlyWarnings(false)
         setOpen({})
+        setSuggestFor(null)
         const el = headingRef.current
         if (!el) return
         if (el.scrollIntoView) el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" })
@@ -69,6 +108,7 @@ const PackageResults = ({
     }, [runId])
 
     const sum = useMemo(() => summaryCounts(result), [result])
+    const shared = useMemo(() => sharedPackages(result), [result])
     const anyWarnings = result.groups.some(hasMessages)
     // Yeni sonuçta süzgeç sıfırlanmadan önceki çizimde eski anahtar kalabilir.
     const selected = result.groups.some(g => g.key === filter) ? filter : "all"
@@ -76,6 +116,18 @@ const PackageResults = ({
         (selected === "all" || g.key === selected) && (!anyWarnings || !onlyWarnings || hasMessages(g)))
 
     const toggle = useCallback((key, value) => setOpen(o => ({ ...o, [key]: value })), [])
+    const closeSuggest = useCallback(() => setSuggestFor(null), [])
+    const apply = useCallback((scenario) => {
+        setSuggestFor(null)
+        onApply(scenario)
+    }, [onApply])
+    const undo = () => {
+        // Son adım geri alınınca uyarı kalkar; odak kaybolmasın.
+        if (appliedCount === 1 && headingRef.current) headingRef.current.focus({ preventScroll: true })
+        onUndo()
+    }
+    const suggestBlocked = stale ? "Ayarlar değişti: önce paketleri yeniden üretin."
+        : generating ? "Paketler üretiliyor." : ""
 
     return (
         <Paper className="section-card">
@@ -85,6 +137,7 @@ const PackageResults = ({
             <div className="summary-chips">
                 <Chip label={`${sum.packages} paket`}/>
                 <Chip label={`${sum.students} öğrenci`}/>
+                {sum.shared > 0 && <Chip label={`${sum.shared} ortak paket`}/>}
                 {sum.limitRaised > 0 && <Chip className="chip-warning" label={`${sum.limitRaised} programda sınır aşıldı`}/>}
                 {sum.failed > 0 && <Chip className="chip-error" label={`${sum.failed} program için paket çıkmadı`}/>}
                 {sum.unplaced > 0 && <Chip className="chip-warning" label={`${sum.unplaced} paket yerleşmedi`}/>}
@@ -95,6 +148,12 @@ const PackageResults = ({
                            Yeniden üret
                        </Button>}>
                     Ayarlar değişti. Aşağıdaki paketler önceki ayarlara ait.
+                </Alert>
+            )}
+            {appliedCount > 0 && (
+                <Alert severity="info" className="result-alert"
+                       action={<Button color="inherit" size="small" onClick={undo}>Geri al</Button>}>
+                    {`${appliedCount} öneri uygulandı. Paketleri yeniden üretirseniz bu değişiklikler kaybolur.`}
                 </Alert>
             )}
             <Button variant="outlined" color="primary" onClick={onExport} disabled={exporting || sum.packages === 0}
@@ -110,6 +169,7 @@ const PackageResults = ({
 
             {tab === 0 && (
                 <>
+                    {shared.length > 0 && <SharedList list={shared}/>}
                     <div className="filters">
                         <FormControl variant="outlined" size="small" className="filter-select">
                             <InputLabel id="packages-filter-label">Program</InputLabel>
@@ -127,13 +187,18 @@ const PackageResults = ({
                     </div>
                     {shown.length === 0 && <Typography className="muted">Süzgece uyan program yok.</Typography>}
                     {shown.map((g, i) => (
-                        <GroupAccordion key={g.key} group={g} onToggle={toggle}
+                        <GroupAccordion key={g.key} group={g} onToggle={toggle} timeWindow={result.timeWindow}
+                                        onSuggest={setSuggestFor} suggestBlocked={suggestBlocked}
                                         expanded={open[g.key] !== undefined ? open[g.key] : shown.length <= 3 || i === 0}/>
                     ))}
                 </>
             )}
             {tab === 1 && (
                 <SectionUsageTable usage={result.sectionUsage || []} caps={caps} onCapChange={onCapChange}/>
+            )}
+            {suggestFor && (
+                <AlternativesDialog target={suggestFor} semester={semester} result={result}
+                                    onClose={closeSuggest} onApply={apply}/>
             )}
         </Paper>
     )

@@ -89,7 +89,7 @@ const CourseAdder = ({ courses, chosen, onPick }) => {
 }
 
 const GroupRow = memo(({
-    row, plan, detail, courses, offered, groupSize, tried, onChange, onRemove, onRetryDetail,
+    row, plan, detail, courses, offered, groupSize, mergeSmall, capped, tried, onChange, onRemove, onRetryDetail,
 }) => {
     const key = rowKey(row)
     const data = detail && detail.data
@@ -103,6 +103,13 @@ const GroupRow = memo(({
     const each = perPackage(row.students, count)
     const auto = autoPackageCount(row.students, groupSize)
     const title = groupLabel(plan, row.term)
+    let countText = each ? `paket başına en çok ${each} öğrenci` : ""
+    if (mergeSmall && row.packageCount === "" && count) {
+        countText = count === 1
+            ? "tek paket, başka bölümlerle birleşebilir"
+            : `${count} paket, paket başına en çok ${groupSize} öğrenci`
+        if (capped) countText += " (şube sınırı daha çok paket gerektirebilir)"
+    }
 
     return (
         <div className="group-row">
@@ -128,9 +135,7 @@ const GroupRow = memo(({
                                const packageCount = e.target.value
                                onChange(key, r => ({ ...r, packageCount }))
                            }}/>
-                {each && (
-                    <Typography variant="body2" className="muted">{`paket başına en çok ${each} öğrenci`}</Typography>
-                )}
+                {countText && <Typography variant="body2" className="muted">{countText}</Typography>}
             </div>
 
             {detail && detail.status === "error" && (
@@ -177,7 +182,7 @@ const GroupRow = memo(({
 
 const PackageGroups = ({
     plansStatus, onRetryPlans, plans, coursesStatus, onRetryCourses, courses, offered, defaultTermValue,
-    rows, details, groupSize, tried, onAdd, onChange, onRemove, onRetryDetail,
+    rows, details, groupSize, mergeSmall, tried, onAdd, onChange, onRemove, onRetryDetail,
     onGenerate, generating, disabled, reason, error, capsNote, onClearCaps,
 }) => {
     const errorRef = useRef(null)
@@ -217,11 +222,14 @@ const PackageGroups = ({
             {plansStatus === "ok" && rows.length === 0 && (
                 <Typography className="empty-text">Yukarıdan bir ya da birkaç müfredat seçip ekleyin.</Typography>
             )}
-            {rows.map(row => byId[row.planId] && (
-                <GroupRow key={rowKey(row)} row={row} plan={byId[row.planId]} detail={details[row.planId]}
-                          courses={courses} offered={offered} groupSize={groupSize} tried={tried}
-                          onChange={onChange} onRemove={onRemove} onRetryDetail={onRetryDetail}/>
-            ))}
+            <div className="group-rows">
+                {rows.map(row => byId[row.planId] && (
+                    <GroupRow key={rowKey(row)} row={row} plan={byId[row.planId]} detail={details[row.planId]}
+                              courses={courses} offered={offered} groupSize={groupSize} mergeSmall={mergeSmall}
+                              capped={!!capsNote} tried={tried}
+                              onChange={onChange} onRemove={onRemove} onRetryDetail={onRetryDetail}/>
+                ))}
+            </div>
 
             <div className="generate-bar">
                 <Button variant="contained" color="primary" onClick={onGenerate} disabled={disabled || generating}

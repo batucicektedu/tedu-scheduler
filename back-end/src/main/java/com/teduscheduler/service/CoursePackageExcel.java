@@ -88,14 +88,20 @@ public final class CoursePackageExcel {
     }
 
     private static void packages(Workbook wb, Styles styles, List<CoursePackageResponse.Group> groups) {
-        Sheet sheet = flatSheet(wb, styles, PACKAGES_SHEET,
-                new String[]{"Program", "Paket", "Öğrenci sayısı", "Ders kodu", "Ders adı", "Şube",
-                        "Gün ve saat", "Derslik", "Öğretim elemanı", "Not"},
-                new int[]{45, 8, 15, 14, 36, 16, 30, 16, 32, 45});
+        boolean anyShared = false;
+        for (CoursePackageResponse.Group g : groups) {
+            for (CoursePackageResponse.Pack p : clean(g.getPackages())) anyShared |= p.getShared() != null;
+        }
+        List<String> headers = new ArrayList<>(Arrays.asList("Program", "Paket", "Öğrenci sayısı", "Ders kodu",
+                "Ders adı", "Şube", "Gün ve saat", "Derslik", "Öğretim elemanı", "Not"));
+        if (anyShared) headers.add("Aynı pakette");
+        Sheet sheet = flatSheet(wb, styles, PACKAGES_SHEET, headers.toArray(new String[0]),
+                new int[]{45, 8, 15, 14, 36, 16, 30, 16, 32, 45, 60});
         int r = 1;
         for (CoursePackageResponse.Group g : groups) {
             for (CoursePackageResponse.Pack p : clean(g.getPackages())) {
                 String note = note(p);
+                String others = others(p, g.getKey());
                 for (CoursePackageResponse.Section s : clean(p.getSections())) {
                     Row row = sheet.createRow(r++);
                     text(row, 0, label(g));
@@ -104,14 +110,15 @@ public final class CoursePackageExcel {
                     text(row, 3, s.getCourseCode());
                     text(row, 4, s.getCourseName());
                     text(row, 5, s.getSectionCode());
-                    text(row, 6, hours(s));
+                    text(row, 6, s.isOutsideWindow() ? hours(s) + " (ders saatleri dışında)" : hours(s));
                     text(row, 7, join(s.getRooms()));
                     text(row, 8, join(s.getInstructors()));
                     text(row, 9, note);
+                    if (anyShared) text(row, 10, others);
                 }
             }
         }
-        filter(sheet, r - 1, 10);
+        filter(sheet, r - 1, headers.size());
     }
 
     private static void grid(Workbook wb, Styles styles, CoursePackageResponse.Group g, String name) {
@@ -141,7 +148,9 @@ public final class CoursePackageExcel {
         int r = 0;
         for (CoursePackageResponse.Pack p : clean(g.getPackages())) {
             Row title = sheet.createRow(r++);
-            text(title, 0, "Paket " + p.getNo() + " · " + p.getStudentCount() + " öğrenci").setCellStyle(styles.title);
+            String shared = p.getShared() == null ? "" : " · ortak paket " + p.getShared().getNo();
+            text(title, 0, "Paket " + p.getNo() + " · " + p.getStudentCount() + " öğrenci" + shared)
+                    .setCellStyle(styles.title);
             Row header = sheet.createRow(r++);
             text(header, 0, "Saat").setCellStyle(styles.header);
             for (int i = 0; i < columns.size(); i++) {
@@ -224,7 +233,9 @@ public final class CoursePackageExcel {
         Sheet sheet = null;
         int r = 1;
         for (CoursePackageResponse.Group g : groups) {
-            for (String message : clean(g.getMessages())) {
+            List<String> lines = clean(g.getMessages());
+            lines.addAll(clean(g.getNotes()));
+            for (String message : lines) {
                 if (sheet == null) {
                     sheet = flatSheet(wb, styles, WARNINGS_SHEET, new String[]{"Program", "Uyarı"},
                             new int[]{45, 120});
@@ -313,6 +324,18 @@ public final class CoursePackageExcel {
             parts.add(range(h.getDay(), h.getStart(), h.getEnd()));
         }
         return parts.isEmpty() ? "Saati belli değil" : String.join(", ", parts);
+    }
+
+    /** Ortak paketin diğer üyeleri: "etiket (14), etiket (10)". */
+    private static String others(CoursePackageResponse.Pack p, String key) {
+        if (p.getShared() == null) return "";
+        List<String> parts = new ArrayList<>();
+        for (CoursePackageResponse.Member m : clean(p.getShared().getMembers())) {
+            if (Objects.equals(m.getKey(), key)) continue;
+            String label = value(m.getLabel()).trim().isEmpty() ? value(m.getKey()) : m.getLabel();
+            parts.add(label + " (" + m.getStudentCount() + ")");
+        }
+        return String.join(", ", parts);
     }
 
     private static String note(CoursePackageResponse.Pack p) {

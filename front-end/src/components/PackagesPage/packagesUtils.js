@@ -8,6 +8,19 @@ export const DEFAULT_GROUP_SIZE = "25"
 export const DAY_ORDER = ["Mo", "Tu", "We", "Th", "Fr", "Sat", "Sun"]
 export const DAY_LABELS = { Mo: "Pzt", Tu: "Sal", We: "Çar", Th: "Per", Fr: "Cum", Sat: "Cmt", Sun: "Paz" }
 
+export const DAY_NAMES = {
+    Mo: "Pazartesi", Tu: "Salı", We: "Çarşamba", Th: "Perşembe", Fr: "Cuma", Sat: "Cumartesi", Sun: "Pazar",
+}
+
+// Seçim kutularının sınırı: başlangıç 7..22, bitiş 8..23.
+export const MIN_HOUR = 7
+export const MAX_HOUR = 23
+
+// Üniversitenin kuralı: hafta içi 09–18, Cuma 12–14 boş. Bitiş hariç.
+export const DEFAULT_WINDOW = {
+    days: ["Mo", "Tu", "We", "Th", "Fr"], start: 9, end: 18, blocked: [{ day: "Fr", start: 12, end: 14 }],
+}
+
 // Koyu (#1a1a1a) yazıyla okunaklı 12 açık zemin.
 export const PALETTE = [
     "#cfe3fa", "#fde2b8", "#d3efd0", "#f8d0dc", "#e2d6f5", "#fdf3b0",
@@ -147,7 +160,7 @@ export const courseMatches = (course, query) => {
 }
 
 // rows: [{key, label, students, packageCount (yazılan, "" = otomatik), codes}]
-export const buildRequest = ({ semesterKey: semester, limit, groupSize, rows, caps }) => {
+export const buildRequest = ({ semesterKey: semester, limit, groupSize, rows, caps, timeWindow, mergeSmall }) => {
     const used = new Set()
     const groups = rows.map(r => {
         r.codes.forEach(c => used.add(c))
@@ -155,7 +168,8 @@ export const buildRequest = ({ semesterKey: semester, limit, groupSize, rows, ca
             key: r.key,
             label: r.label,
             studentCount: toInt(r.students),
-            packageCount: effectivePackageCount(r, groupSize),
+            // Birleştirme açıkken boş paket sayısını sunucu hesaplar.
+            packageCount: mergeSmall && r.packageCount === "" ? null : effectivePackageCount(r, groupSize),
             courseCodes: r.codes,
         }
     })
@@ -164,7 +178,8 @@ export const buildRequest = ({ semesterKey: semester, limit, groupSize, rows, ca
         const n = toInt(caps[code])
         if (n && used.has(code)) sectionCaps[code] = n
     })
-    return { semester, maxConsecutiveHours: toInt(limit), groups, sectionCaps }
+    const merge = mergeSmall ? { mergeSmall: true, packageSize: toInt(groupSize) } : {}
+    return { semester, maxConsecutiveHours: toInt(limit), groups, sectionCaps, timeWindow, ...merge }
 }
 
 // "ENG 101 en çok 30, LIBE 110 en çok 60" ya da boş.
@@ -189,6 +204,62 @@ export const rowProblems = (row, codes, groupSize) => {
 }
 
 const two = (n) => (n < 10 ? "0" + n : String(n))
+
+export const clockText = (hour) => `${two(hour)}:00`
+
+export const blockText = (b) => `${DAY_NAMES[b.day] || b.day} ${clockText(b.start)}–${clockText(b.end)}`
+
+export const toggleDay = (window, day) => {
+    const on = window.days.indexOf(day) === -1
+    return { ...window, days: DAY_ORDER.filter(d => (d === day ? on : window.days.indexOf(d) !== -1)) }
+}
+
+// Aynı gündeki çakışan ya da uç uca değen aralıklar tek aralık olur.
+export const addBlocked = (window, { day, start, end }) => {
+    if (end <= start) return window
+    const merged = { day, start, end }
+    const rest = []
+    ;(window.blocked || []).forEach(b => {
+        if (b.day === day && b.start <= end && b.end >= start) {
+            merged.start = Math.min(merged.start, b.start)
+            merged.end = Math.max(merged.end, b.end)
+        } else {
+            rest.push(b)
+        }
+    })
+    const blocked = [...rest, merged].sort((a, b) =>
+        DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day) || a.start - b.start)
+    return { ...window, blocked }
+}
+
+export const removeBlocked = (window, index) =>
+    ({ ...window, blocked: window.blocked.filter((b, i) => i !== index) })
+
+export const windowProblem = (window) => {
+    if (window.days.length === 0) return "En az bir gün seçin."
+    if (window.end <= window.start) return "Bitiş başlangıçtan sonra olmalı."
+    return ""
+}
+
+export const isAllowed = (window, day, hour) => {
+    if (!window) return true
+    return window.days.indexOf(day) !== -1 && hour >= window.start && hour < window.end
+        && !(window.blocked || []).some(b => b.day === day && hour >= b.start && hour < b.end)
+}
+
+// Saklanan değer bozuk ya da yoksa varsayılan kural döner.
+export const normalizeWindow = (raw) => {
+    const hour = (v, min, max) => Number.isInteger(v) && v >= min && v <= max
+    const known = (day) => DAY_ORDER.indexOf(day) !== -1
+    const blocked = raw && (raw.blocked || [])
+    const valid = !!raw && Array.isArray(raw.days) && raw.days.length > 0 && raw.days.every(known)
+        && hour(raw.start, MIN_HOUR, MAX_HOUR - 1) && hour(raw.end, MIN_HOUR + 1, MAX_HOUR) && raw.end > raw.start
+        && Array.isArray(blocked)
+        && blocked.every(b => !!b && known(b.day) && hour(b.start, 0, 23) && hour(b.end, 1, 24) && b.end > b.start)
+    if (!valid) return DEFAULT_WINDOW
+    const days = DAY_ORDER.filter(d => raw.days.indexOf(d) !== -1)
+    return blocked.reduce(addBlocked, { days, start: raw.start, end: raw.end, blocked: [] })
+}
 
 export const rangeText = (h) => `${DAY_LABELS[h.day] || h.day} ${two(h.start)}–${two(h.end)}`
 
@@ -261,13 +332,41 @@ export const courseColors = (packages) => {
 export const fairShare = (sections) =>
     Math.ceil(sections.reduce((sum, s) => sum + s.packages, 0) / (sections.length || 1))
 
+// Geniş ekranda yan yana en çok kaç kart: satırlar olabildiğince dolu kalsın (6 kart 4+2 değil 3+3).
+export const cardColumns = (count) => {
+    if (count <= 4) return Math.max(count, 1)
+    if (count % 4 === 0 || count % 4 === 3) return 4
+    return count % 3 === 1 ? 4 : 3
+}
+
+// Kart en az 340 px; sütun sayısı cardColumns'u geçmez (aralar 16 px).
+export const cardMinWidth = (count) => {
+    const columns = cardColumns(count)
+    return `max(340px, calc((100% - ${(columns - 1) * 16 + 1}px) / ${columns}))`
+}
+
 export const isFailed = (group) => group.status === "CONFLICT" || group.status === "GAVE_UP"
 
+// Ortak paketler, üyelerin her birinde aynı içerikle gelir; numarasına göre bir kez alınır.
+export const sharedPackages = (result) => {
+    const byNo = new Map()
+    ;((result && result.groups) || []).forEach(g => g.packages.forEach(p => {
+        if (p.shared && !byNo.has(p.shared.no)) byNo.set(p.shared.no, p.shared)
+    }))
+    return Array.from(byNo.values()).sort((a, b) => a.no - b.no)
+}
+
+// "Bilgisayar Mühendisliği (CMPE) · 2025 · 1. yarıyıl (14), …"
+export const membersText = (members) => members.map(m => `${m.label} (${m.studentCount})`).join(", ")
+
 export const summaryCounts = (result) => {
-    const sum = { packages: 0, students: 0, limitRaised: 0, failed: 0, unplaced: 0 }
+    const shared = sharedPackages(result).length
+    const sum = { packages: shared, students: 0, limitRaised: 0, failed: 0, unplaced: 0, shared }
     ;((result && result.groups) || []).forEach(g => {
-        sum.packages += g.packages.length
-        g.packages.forEach(p => { sum.students += p.studentCount })
+        g.packages.forEach(p => {
+            if (!p.shared) sum.packages++
+            sum.students += p.studentCount
+        })
         if (g.status === "LIMIT_RAISED") sum.limitRaised++
         if (isFailed(g)) sum.failed++
         sum.unplaced += g.unplacedPackages || 0
@@ -319,6 +418,8 @@ export const parseStorage = (raw) => {
         groupSize: text(data.groupSize, DEFAULT_GROUP_SIZE),
         rows,
         caps,
+        timeWindow: normalizeWindow(data.timeWindow),
+        mergeSmall: data.mergeSmall === true,
     }
 }
 
@@ -338,3 +439,68 @@ export const scrollToElement = (el) => {
         el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" })
     }
 }
+
+// Sunucudaki kural: şube listesi aynı olan ilk paketin numarası; ilkinde null.
+export const markSame = (packages) => {
+    const first = new Map()
+    return packages.map(p => {
+        const key = p.sections.map(s => s.sectionCode).join("|")
+        const same = first.has(key) ? first.get(key) : null
+        if (same === null) first.set(key, p.no)
+        return p.sameAs === same ? p : { ...p, sameAs: same }
+    })
+}
+
+// Öneriyi sonuca işler; girdiyi değiştirmez, dokunulmayan gruplar aynı nesne kalır.
+export const applyScenario = (result, scenario) => {
+    const groups = result.groups.map(g => {
+        const changes = scenario.changes.filter(c => c.groupKey === g.key)
+        if (!changes.length) return g
+        const packages = g.packages.map(p => {
+            const change = changes.find(c => c.packageNo === p.no)
+            return change ? change.after : p
+        })
+        return { ...g, packages: markSame(packages) }
+    })
+    const rows = new Map((scenario.sectionUsage || []).map(r => [r.courseCode, r]))
+    const sectionUsage = (result.sectionUsage || []).map(r => rows.get(r.courseCode) || r)
+    return { ...result, groups, sectionUsage }
+}
+
+export const scenarioTitle = (scenario) => {
+    const target = scenario.changes.find(c => c.target)
+    const shared = target && target.before.shared
+    const head = `Öneri ${scenario.no} · ${scenario.courseCodes.join(", ")}`
+    if (scenario.type !== "SWAP") return `${head} · yalnız bu ${shared ? "ortak " : ""}paket değişir`
+    // Hedef ortak paketse diğer üyeleri karşı taraf sayılmaz.
+    const other = scenario.changes.find(c => !c.target
+        && !(shared && c.before.shared && c.before.shared.no === shared.no))
+    if (!other) return head
+    const who = other.before.shared ? `Ortak paket ${other.before.shared.no}` : `${other.label} Paket ${other.packageNo}`
+    const extra = (scenario.extraCourses || []).join(", ")
+    const mover = scenario.extraIn === "OTHER" ? "karşı paketin" : "bu paketin"
+    return `${head} · ${who} ile değişim${extra ? `; ${mover} ${extra} şubesi de değişir` : ""}`
+}
+
+// "ENG 101: 03 (Sal 09–11) → 14 (Sal 11–13)"
+export const changeLines = (change) => {
+    const side = (pack, code) => {
+        const s = pack.sections.find(x => x.courseCode === code)
+        if (!s) return "yok"
+        const outside = s.outsideWindow ? "; ders saatleri dışında" : ""
+        return `${sectionNumber(s.sectionCode)} (${hoursText(s.hours)}${outside})`
+    }
+    return change.changedCourses.map(code => `${code}: ${side(change.before, code)} → ${side(change.after, code)}`)
+}
+
+// Üçünde de küçük olan daha iyidir.
+export const metricChanges = (before, after) =>
+    [["Gün", "dayCount"], ["Boş saat", "idleHours"], ["En uzun üst üste", "longestRun"]].map(([label, field]) => {
+        const from = before[field]
+        const to = after[field]
+        return { label, from, to, trend: to < from ? "better" : to > from ? "worse" : "same" }
+    })
+
+// Bir önerinin bütün takvimleri (önce ve sonra); ortak aralık ve renk için.
+export const scenarioPacks = (scenario) =>
+    scenario.changes.reduce((list, c) => list.concat(c.before, c.after), [])

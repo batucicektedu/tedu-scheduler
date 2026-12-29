@@ -6,9 +6,9 @@ import PackageSettings from "./PackageSettings";
 import PackageGroups from "./PackageGroups";
 import PackageResults from "./PackageResults";
 import {
-    buildRequest, capsText, DEFAULT_GROUP_SIZE, DEFAULT_LIMIT, defaultTerm, errorText, groupLabel, inputSignature, inRange,
+    applyScenario, buildRequest, capsText, DEFAULT_GROUP_SIZE, DEFAULT_LIMIT, DEFAULT_WINDOW, defaultTerm, errorText, groupLabel, inputSignature, inRange,
     isBadCap, newRow, offeredMap, parseStorage, realSemesters, rowCourses, rowKey, rowProblems, scrollToElement, semesterKey,
-    STORAGE_KEY, termItems,
+    STORAGE_KEY, termItems, windowProblem,
 } from "./packagesUtils";
 import "../StudentsPage/StudentsPage.scss";
 import "./PackagesPage.scss";
@@ -84,6 +84,8 @@ const PackagesPage = () => {
     const [rows, setRows] = useState([])
     const [rowsRestored, setRowsRestored] = useState(false)
     const [caps, setCaps] = useState(saved ? saved.caps : {})
+    const [timeWindow, setTimeWindow] = useState(saved ? saved.timeWindow : DEFAULT_WINDOW)
+    const [mergeSmall, setMergeSmall] = useState(saved ? saved.mergeSmall : false)
     const [details, setDetails] = useState({})
     const requested = useRef(new Set())
 
@@ -93,7 +95,8 @@ const PackagesPage = () => {
     const [coursesStatus, courses, retryCourses] = useList(loadCourses)
     const offered = useMemo(() => (coursesStatus === "ok" ? offeredMap(courses) : null), [coursesStatus, courses])
 
-    const [run, setRun] = useState({ result: null, signature: "", id: 0 })
+    // semester: sonucun üretildiği dönem; history: uygulanan önerilerden önceki sonuçlar.
+    const [run, setRun] = useState({ result: null, signature: "", id: 0, semester: null, history: EMPTY })
     const [generating, setGenerating] = useState(false)
     const [error, setError] = useState("")
     const [tried, setTried] = useState(false)
@@ -125,8 +128,8 @@ const PackagesPage = () => {
 
     useEffect(() => {
         if (selectedKey === null || !rowsRestored) return
-        writeStorage({ semesterKey: selectedKey, limit, groupSize, rows, caps })
-    }, [selectedKey, limit, groupSize, rows, caps, rowsRestored])
+        writeStorage({ semesterKey: selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall })
+    }, [selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, rowsRestored])
 
     // Satırlardaki müfredatların ayrıntısı; her biri bir kez istenir.
     useEffect(() => {
@@ -175,7 +178,7 @@ const PackagesPage = () => {
             Object.keys(current).forEach(code => { if (!isBadCap(current[code])) next[code] = current[code] })
             return next
         })
-        setRun(r => ({ result: null, signature: "", id: r.id }))
+        setRun(r => ({ result: null, signature: "", id: r.id, semester: null, history: EMPTY }))
         setError("")
         setExportError("")
     }, [])
@@ -203,12 +206,16 @@ const PackagesPage = () => {
     }, [rows, plans, details, offered, groupSize])
 
     const request = useMemo(
-        () => buildRequest({ semesterKey: selectedKey, limit, groupSize, rows: prepared.list, caps }),
-        [selectedKey, limit, groupSize, prepared, caps])
+        () => buildRequest({
+            semesterKey: selectedKey, limit, groupSize, rows: prepared.list, caps, timeWindow, mergeSmall,
+        }),
+        [selectedKey, limit, groupSize, prepared, caps, timeWindow, mergeSmall])
     const signature = useMemo(() => inputSignature(request, groupSize), [request, groupSize])
     const invalid = prepared.invalid || !inRange(limit, 1, 12) || !inRange(groupSize, 1, 5000)
 
     const badCap = prepared.list.reduce((found, r) => found || r.codes.find(c => isBadCap(caps[c])), undefined)
+
+    const badWindow = !!windowProblem(timeWindow)
 
     let reason = ""
     if (selectedKey === null) reason = "Önce dönem seçilmeli."
@@ -216,12 +223,13 @@ const PackagesPage = () => {
     else if (prepared.failed) reason = "Bir müfredatın ayrıntısı alınamadı."
     else if (prepared.loading) reason = "Dersler henüz hazır değil."
     else if (badCap) reason = `Şube kullanımı sekmesinde ${badCap} için yazılan sayıyı düzeltin.`
+    else if (badWindow) reason = "Derslerin konulabildiği saatleri düzeltin."
     else if (tried && invalid) reason = "Kırmızı işaretli alanları düzeltin."
 
     const generate = () => {
         if (busy.current) return
         setTried(true)
-        if (invalid || badCap || prepared.loading || selectedKey === null || prepared.list.length === 0) {
+        if (invalid || badCap || badWindow || prepared.loading || selectedKey === null || prepared.list.length === 0) {
             // Nedeni düğmenin yanında yazıyor; "Yeniden üret" ile gelindiyse oraya götür.
             setError("")
             scrollToElement(document.querySelector(".packages-page .generate-bar"))
@@ -230,6 +238,7 @@ const PackagesPage = () => {
         busy.current = true
         const mine = ++generateReq.current
         const sentSignature = signature
+        const sentSemester = request.semester
         setGenerating(true)
         setError("")
         CoursePackageService.generatePackages(request)
@@ -242,7 +251,9 @@ const PackagesPage = () => {
                     return
                 }
                 setExportError("")
-                setRun(prev => ({ result: r.data, signature: sentSignature, id: prev.id + 1 }))
+                setRun(prev => ({
+                    result: r.data, signature: sentSignature, id: prev.id + 1, semester: sentSemester, history: EMPTY,
+                }))
             })
             .catch(err => {
                 if (!alive.current || mine !== generateReq.current) return
@@ -259,6 +270,16 @@ const PackagesPage = () => {
     const handleGenerate = useCallback(() => generateRef.current(), [])
 
     const { result } = run
+    // runId ve imza değişmez: kaydırma, süzgeçler ve açık bölümler olduğu gibi kalır.
+    const applySuggestion = useCallback((scenario) => {
+        setExportError("")
+        setRun(r => ({ ...r, result: applyScenario(r.result, scenario), history: [...r.history, r.result] }))
+    }, [])
+    const undoSuggestion = useCallback(() => {
+        setExportError("")
+        setRun(r => (r.history.length
+            ? { ...r, result: r.history[r.history.length - 1], history: r.history.slice(0, -1) } : r))
+    }, [])
     const handleExport = useCallback(() => {
         setExporting(true)
         setExportError("")
@@ -284,23 +305,27 @@ const PackagesPage = () => {
 
                 <PackageSettings status={semesterStatus} onRetry={retrySemesters} semesters={semesters}
                                  selectedKey={selectedKey} onSemester={changeSemester}
-                                 limit={limit} onLimit={setLimit} groupSize={groupSize} onGroupSize={setGroupSize}/>
+                                 limit={limit} onLimit={setLimit} groupSize={groupSize} onGroupSize={setGroupSize}
+                                 timeWindow={timeWindow} onTimeWindow={setTimeWindow}
+                                 mergeSmall={mergeSmall} onMergeSmall={setMergeSmall}/>
 
                 <PackageGroups plansStatus={plansStatus} onRetryPlans={retryPlans} plans={plans}
                                coursesStatus={coursesStatus} onRetryCourses={retryCourses}
                                courses={courses} offered={offered} defaultTermValue={defaultTerm(semester)}
-                               rows={rows} details={details} groupSize={groupSize} tried={tried}
+                               rows={rows} details={details} groupSize={groupSize} mergeSmall={mergeSmall} tried={tried}
                                onAdd={addRows} onChange={changeRow} onRemove={removeRow} onRetryDetail={retryDetail}
                                onGenerate={handleGenerate} generating={generating} reason={reason}
                                disabled={selectedKey === null || prepared.list.length === 0 || prepared.loading
-                                   || !!badCap || (tried && invalid)}
+                                   || !!badCap || badWindow || (tried && invalid)}
                                capsNote={capsText(request.sectionCaps)} onClearCaps={clearCaps} error={error}/>
 
                 {result && (
                     <PackageResults result={result} runId={run.id} stale={signature !== run.signature}
                                     generating={generating} onRegenerate={handleGenerate}
                                     onExport={handleExport} exporting={exporting} exportError={exportError}
-                                    caps={caps} onCapChange={changeCap}/>
+                                    caps={caps} onCapChange={changeCap}
+                                    semester={run.semester} appliedCount={run.history.length}
+                                    onApply={applySuggestion} onUndo={undoSuggestion}/>
                 )}
             </div>
         </div>

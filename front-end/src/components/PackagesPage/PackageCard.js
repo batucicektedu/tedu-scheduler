@@ -1,34 +1,61 @@
 import React, { memo } from "react";
-import { Paper, Typography } from "@material-ui/core";
+import { Button, Paper, Typography } from "@material-ui/core";
 import { Warning } from "@material-ui/icons";
 import WeekGrid from "./WeekGrid";
-import { hoursText, longRunText } from "./packagesUtils";
+import { hoursText, longRunText, membersText } from "./packagesUtils";
 
-const PackageCard = ({ pkg, range, colors }) => (
+const PackageCard = ({ pkg, groupKey, programme, range, colors, timeWindow, onSuggest, suggestBlocked }) => (
     <Paper variant="outlined" className="package-card">
-        <Typography variant="subtitle1" component="h4" className="package-title">
-            {`Paket ${pkg.no} · ${pkg.studentCount} öğrenci`}
-        </Typography>
+        <div className="package-head">
+            <Typography variant="subtitle1" component="h4" className="package-title">
+                {`Paket ${pkg.no} · ${pkg.studentCount} öğrenci`}
+            </Typography>
+            {/* Devre dışı düğme ipucu göstermez; title sarmalayıcıda. */}
+            <span title={suggestBlocked || undefined}>
+                <Button variant="outlined" color="primary" size="small" disabled={!!suggestBlocked}
+                        aria-label={`Alternatif öner: ${programme}, paket ${pkg.no}`}
+                        onClick={() => onSuggest({ groupKey, packageNo: pkg.no, label: programme })}>
+                    Alternatif öner
+                </Button>
+            </span>
+        </div>
+        {pkg.shared && (
+            <Typography variant="body2" className="shared-line">
+                {`Ortak paket ${pkg.shared.no}: `
+                    + `${membersText((pkg.shared.members || []).filter(m => m.key !== groupKey))} ile birlikte, `
+                    + `toplam ${pkg.shared.totalStudents} öğrenci`}
+            </Typography>
+        )}
         <Typography variant="body2" className="muted">
             {`${pkg.dayCount} gün · ${pkg.idleHours} boş saat · en uzun ${pkg.longestRun} saat üst üste`}
         </Typography>
         {pkg.sameAs != null && (
             <Typography variant="body2" className="muted">{`Paket ${pkg.sameAs} ile aynı program`}</Typography>
         )}
-        {range && <WeekGrid sections={pkg.sections} longRuns={pkg.longRuns} range={range} colors={colors}/>}
-        <ul className="section-list">
-            {pkg.sections.map(s => (
-                <li key={s.sectionCode}>
-                    <span className="color-dot" style={{ backgroundColor: colors[s.courseCode] }} aria-hidden="true"/>
-                    <div>
-                        <div><strong>{s.sectionCode}</strong> {s.courseName}</div>
-                        <div className="muted small">
-                            {[hoursText(s.hours), (s.rooms || []).join(", ")].filter(Boolean).join(" · ")}
+        <div className="package-body">
+            {range && (
+                <WeekGrid sections={pkg.sections} longRuns={pkg.longRuns} range={range} colors={colors}
+                          timeWindow={timeWindow}/>
+            )}
+            <ul className="section-list">
+                {pkg.sections.map(s => (
+                    <li key={s.sectionCode}>
+                        <span className="color-dot" style={{ backgroundColor: colors[s.courseCode] }} aria-hidden="true"/>
+                        <div>
+                            <div>
+                                <strong>{s.sectionCode}</strong> {s.courseName}
+                                {pkg.shared && (pkg.shared.commonCourses || []).indexOf(s.courseCode) !== -1
+                                    && <> <span className="common-mark">ortak</span></>}
+                            </div>
+                            <div className="muted small">
+                                {[hoursText(s.hours), (s.rooms || []).join(", ")].filter(Boolean).join(" · ")}
+                                {s.outsideWindow && <> · <span className="outside-text">ders saatleri dışında</span></>}
+                            </div>
                         </div>
-                    </div>
-                </li>
-            ))}
-        </ul>
+                    </li>
+                ))}
+            </ul>
+        </div>
         {(pkg.longRuns || []).map((run, i) => (
             <div key={i} className={run.singleBlock ? "long-run-line" : "long-run-line over"}>
                 <Warning fontSize="small" titleAccess="Uyarı"/>

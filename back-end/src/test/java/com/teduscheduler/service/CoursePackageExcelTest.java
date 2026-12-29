@@ -109,6 +109,50 @@ public class CoursePackageExcelTest {
     }
 
     @Test
+    public void notesAndOutsideWindowMark() throws Exception {
+        CoursePackageResponse response = new CoursePackageResponse();
+        CoursePackageResponse.Group g = group("1", "Grup");
+        g.getNotes().add("Bir not.");
+        g.getPackages().get(0).getSections().get(0).setOutsideWindow(true);
+        response.getGroups().add(g);
+
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            assertEquals("Pzt 09–11, Çar 13–15 (ders saatleri dışında)", text(wb.getSheet("Paketler"), 1, 6));
+            assertEquals("Saati belli değil", text(wb.getSheet("Paketler"), 2, 6));
+            assertEquals("Grup", text(wb.getSheet("Uyarılar"), 1, 0));
+            assertEquals("Bir not.", text(wb.getSheet("Uyarılar"), 1, 1));
+        }
+    }
+
+    private static CoursePackageResponse.Member member(String key, int students) {
+        CoursePackageResponse.Member m = new CoursePackageResponse.Member();
+        m.setKey(key);
+        m.setLabel("Grup " + key);
+        m.setStudentCount(students);
+        m.setPackageNo(1);
+        return m;
+    }
+
+    @Test
+    public void sharedColumnOnlyWhenShared() throws Exception {
+        CoursePackageResponse response = new CoursePackageResponse();
+        response.getGroups().add(group("1", "Grup 1"));
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            assertNull(wb.getSheet("Paketler").getRow(0).getCell(10));
+        }
+
+        CoursePackageResponse.Shared shared = new CoursePackageResponse.Shared();
+        shared.setNo(2);
+        shared.getMembers().addAll(Arrays.asList(member("1", 23), member("2", 14), member("3", 10)));
+        response.getGroups().get(0).getPackages().get(0).setShared(shared);
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            assertEquals("Aynı pakette", text(wb.getSheet("Paketler"), 0, 10));
+            assertEquals("Grup 2 (14), Grup 3 (10)", text(wb.getSheet("Paketler"), 1, 10));
+            assertEquals("Paket 1 · 23 öğrenci · ortak paket 2", text(wb.getSheet("Grup 1"), 0, 0));
+        }
+    }
+
+    @Test
     public void noWarningSheetWithoutMessages() throws Exception {
         CoursePackageResponse response = new CoursePackageResponse();
         response.getGroups().add(group("1", "Grup"));

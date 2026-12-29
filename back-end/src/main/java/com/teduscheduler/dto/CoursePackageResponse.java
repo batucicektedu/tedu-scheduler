@@ -1,6 +1,7 @@
 package com.teduscheduler.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -59,6 +60,7 @@ public class CoursePackageResponse {
         private List<Hour> hours = new ArrayList<>();
         private List<String> rooms = new ArrayList<>();
         private List<String> instructors = new ArrayList<>();
+        private boolean outsideWindow;
 
         public String getCourseCode() { return courseCode; }
         public void setCourseCode(String courseCode) { this.courseCode = courseCode; }
@@ -72,6 +74,43 @@ public class CoursePackageResponse {
         public void setRooms(List<String> rooms) { this.rooms = rooms; }
         public List<String> getInstructors() { return instructors; }
         public void setInstructors(List<String> instructors) { this.instructors = instructors; }
+        public boolean isOutsideWindow() { return outsideWindow; }
+        public void setOutsideWindow(boolean outsideWindow) { this.outsideWindow = outsideWindow; }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class Member {
+        private String key;
+        private String label;
+        private int studentCount;
+        private int packageNo;
+
+        public String getKey() { return key; }
+        public void setKey(String key) { this.key = key; }
+        public String getLabel() { return label; }
+        public void setLabel(String label) { this.label = label; }
+        public int getStudentCount() { return studentCount; }
+        public void setStudentCount(int studentCount) { this.studentCount = studentCount; }
+        public int getPackageNo() { return packageNo; }
+        public void setPackageNo(int packageNo) { this.packageNo = packageNo; }
+    }
+
+    /** Birden çok grubun ortak paketi; her üyenin paketinde aynı içerik. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class Shared {
+        private int no;
+        private int totalStudents;
+        private List<String> commonCourses = new ArrayList<>();
+        private List<Member> members = new ArrayList<>();
+
+        public int getNo() { return no; }
+        public void setNo(int no) { this.no = no; }
+        public int getTotalStudents() { return totalStudents; }
+        public void setTotalStudents(int totalStudents) { this.totalStudents = totalStudents; }
+        public List<String> getCommonCourses() { return commonCourses; }
+        public void setCommonCourses(List<String> commonCourses) { this.commonCourses = commonCourses; }
+        public List<Member> getMembers() { return members; }
+        public void setMembers(List<Member> members) { this.members = members; }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -84,7 +123,11 @@ public class CoursePackageResponse {
         private Integer sameAs;
         private List<LongRun> longRuns = new ArrayList<>();
         private List<Section> sections = new ArrayList<>();
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private Shared shared;
 
+        public Shared getShared() { return shared; }
+        public void setShared(Shared shared) { this.shared = shared; }
         public int getNo() { return no; }
         public void setNo(int no) { this.no = no; }
         public int getStudentCount() { return studentCount; }
@@ -112,6 +155,7 @@ public class CoursePackageResponse {
         private String status;
         private int appliedLimit;
         private List<String> messages = new ArrayList<>();
+        private List<String> notes = new ArrayList<>(); // bilgi amaçlı, uyarı değil
         private int unplacedPackages;
         private int unplacedStudents;
         private List<Pack> packages = new ArrayList<>();
@@ -130,6 +174,8 @@ public class CoursePackageResponse {
         public void setAppliedLimit(int appliedLimit) { this.appliedLimit = appliedLimit; }
         public List<String> getMessages() { return messages; }
         public void setMessages(List<String> messages) { this.messages = messages; }
+        public List<String> getNotes() { return notes; }
+        public void setNotes(List<String> notes) { this.notes = notes; }
         public int getUnplacedPackages() { return unplacedPackages; }
         public void setUnplacedPackages(int unplacedPackages) { this.unplacedPackages = unplacedPackages; }
         public int getUnplacedStudents() { return unplacedStudents; }
@@ -143,6 +189,7 @@ public class CoursePackageResponse {
         private String sectionCode;
         private int packages;
         private int students;
+        private boolean outsideWindow;
 
         public String getSectionCode() { return sectionCode; }
         public void setSectionCode(String sectionCode) { this.sectionCode = sectionCode; }
@@ -150,6 +197,8 @@ public class CoursePackageResponse {
         public void setPackages(int packages) { this.packages = packages; }
         public int getStudents() { return students; }
         public void setStudents(int students) { this.students = students; }
+        public boolean isOutsideWindow() { return outsideWindow; }
+        public void setOutsideWindow(boolean outsideWindow) { this.outsideWindow = outsideWindow; }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -176,6 +225,12 @@ public class CoursePackageResponse {
     private int maxConsecutiveHours;
     private List<Group> groups = new ArrayList<>();
     private List<CourseUsage> sectionUsage = new ArrayList<>();
+    private CoursePackageTimeWindow timeWindow;
+    // birleştirme kapalıyken yanıt eskisiyle birebir aynı kalsın diye yazılmaz
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    private boolean mergeSmall;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Integer packageSize;
 
     public String getSemesterName() { return semesterName; }
     public void setSemesterName(String semesterName) { this.semesterName = semesterName; }
@@ -185,4 +240,10 @@ public class CoursePackageResponse {
     public void setGroups(List<Group> groups) { this.groups = groups; }
     public List<CourseUsage> getSectionUsage() { return sectionUsage; }
     public void setSectionUsage(List<CourseUsage> sectionUsage) { this.sectionUsage = sectionUsage; }
+    public CoursePackageTimeWindow getTimeWindow() { return timeWindow; }
+    public void setTimeWindow(CoursePackageTimeWindow timeWindow) { this.timeWindow = timeWindow; }
+    public boolean isMergeSmall() { return mergeSmall; }
+    public void setMergeSmall(boolean mergeSmall) { this.mergeSmall = mergeSmall; }
+    public Integer getPackageSize() { return packageSize; }
+    public void setPackageSize(Integer packageSize) { this.packageSize = packageSize; }
 }

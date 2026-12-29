@@ -13,6 +13,7 @@ public final class PackageGenerator {
     private static final int EXISTS_NODE_CAP = 2000000;
     private static final int SEARCH_NODE_CAP = 400000;
     private static final long IMPROVE_NODE_BUDGET = 40000000L;
+    private static final int MERGE_NODE_CAP = 200000;
     private static final int MAX_PASSES = 8;
     private static final double W_LOAD = 3, W_OVER = 8, W_OWN = 4, CAP_BASE = 1e6, CAP_PER_STUDENT = 1e3, EPS = 1e-6;
 
@@ -42,12 +43,58 @@ public final class PackageGenerator {
         public final List<String> courses;
         public final int students;
         public final int packages;
+        /** Paket sayısı otomatik bulunan grupta paket başına en çok öğrenci; 0 = sayı elle verildi, birleştirilmez. */
+        public final int each;
 
         public Group(String key, List<String> courses, int students, int packages) {
+            this(key, courses, students, packages, 0);
+        }
+
+        public Group(String key, List<String> courses, int students, int packages, int each) {
             this.key = key;
             this.courses = courses;
             this.students = students;
             this.packages = packages;
+            this.each = each;
+        }
+    }
+
+    public static final class Options {
+        public final boolean mergeSmall;
+        public final int packageSize;
+
+        public Options(boolean mergeSmall, int packageSize) {
+            this.mergeSmall = mergeSmall;
+            this.packageSize = packageSize;
+        }
+    }
+
+    public static final class Member {
+        public final String key;
+        public final int students;
+        public final int packageNo;
+
+        Member(String key, int students, int packageNo) {
+            this.key = key;
+            this.students = students;
+            this.packageNo = packageNo;
+        }
+    }
+
+    /** Ortak paket; bütün üyelerin Pack'i aynı nesneyi gösterir. */
+    public static final class Shared {
+        public final int no;
+        public final int students;
+        /** En az iki üyenin aldığı dersler, sıralı. */
+        public final List<String> commonCourses;
+        /** İstek sırasıyla. */
+        public final List<Member> members;
+
+        Shared(int no, int students, List<String> commonCourses, List<Member> members) {
+            this.no = no;
+            this.students = students;
+            this.commonCourses = commonCourses;
+            this.members = members;
         }
     }
 
@@ -56,11 +103,14 @@ public final class PackageGenerator {
         public final int size;
         /** İstekteki ders sırasıyla. */
         public final List<Section> sections;
+        /** Paket başka gruplarla ortak değilse null. */
+        public final Shared shared;
 
-        Pack(int no, int size, List<Section> sections) {
+        Pack(int no, int size, List<Section> sections, Shared shared) {
             this.no = no;
             this.size = size;
             this.sections = sections;
+            this.shared = shared;
         }
     }
 
@@ -98,12 +148,22 @@ public final class PackageGenerator {
         final int id;
         final int[] mask;
         final int cap; // -1: kontenjan yok
+        final int students; // ortak pakette bu dersi alanlar; 0: paketin tamamı
 
         Sec(Section src, int id, int cap) {
+            this(src, id, cap, src.mask, 0);
+        }
+
+        Sec(Section src, int id, int cap, int[] mask, int students) {
             this.src = src;
             this.id = id;
-            this.mask = src.mask;
+            this.mask = mask;
             this.cap = cap;
+            this.students = students;
+        }
+
+        int count(int packageSize) {
+            return students == 0 ? packageSize : students;
         }
     }
 
@@ -138,12 +198,44 @@ public final class PackageGenerator {
         final Domain[] domains;
         final GroupResult out;
         Sec[] witness;
+        /** Yalnız ortak pakette dolu. */
+        List<Part> members;
+        Shared shared;
 
         Work(int gi, Group group, Domain[] domains, GroupResult out) {
             this.gi = gi;
             this.group = group;
             this.domains = domains;
             this.out = out;
+        }
+    }
+
+    /** Bir grubun ortak pakete girebilecek paketi. */
+    private static final class Part {
+        final Work work;
+        final int no;
+        int size;
+
+        Part(Work work, int no, int size) {
+            this.work = work;
+            this.no = no;
+            this.size = size;
+        }
+    }
+
+    private static final class Bin {
+        final List<Part> parts = new ArrayList<>();
+        final Part host; // büyük grubun son paketi; küçüklerle açılanda null
+        int total;
+
+        Bin(Part first, boolean hosted) {
+            host = hosted ? first : null;
+            add(first);
+        }
+
+        void add(Part part) {
+            parts.add(part);
+            total += part.size;
         }
     }
 
@@ -177,6 +269,11 @@ public final class PackageGenerator {
 
     public static List<GroupResult> generate(List<Section> sections, List<Group> groups, int reqL,
                                              Map<String, Integer> caps) {
+        return generate(sections, groups, reqL, caps, new Options(false, 0));
+    }
+
+    public static List<GroupResult> generate(List<Section> sections, List<Group> groups, int reqL,
+                                             Map<String, Integer> caps, Options options) {
         List<Section> sorted = new ArrayList<>(sections);
         sorted.sort((a, b) -> {
             int c = a.course.compareTo(b.course);
@@ -199,16 +296,30 @@ public final class PackageGenerator {
             works.add(prepare(gi, groups.get(gi), byCourse, reqL));
         }
 
+        List<Bin> bins = options.mergeSmall
+                ? merge(works, byCourse, caps, options.packageSize) : Collections.<Bin>emptyList();
+        Part[] merged = new Part[works.size()];
+        for (Bin bin : bins) {
+            for (Part part : bin.parts) merged[part.work.gi] = part;
+        }
+
         List<Pk> pk = new ArrayList<>();
         for (Work w : works) {
             if (w.out.limit == 0) continue;
-            double combos = 1;
-            for (Domain d : w.domains) combos *= d.same.length;
-            int count = w.group.packages;
+            double combos = combos(w);
+            Part part = merged[w.gi];
+            // ortak pakete giden paket ayrı kurulur; kalan öğrenciler diğer paketlere bölünür
+            int count = w.group.packages - (part == null ? 0 : 1);
+            int students = w.group.students - (part == null ? 0 : part.size);
             for (int i = 0; i < count; i++) {
-                int size = w.group.students / count + (i < w.group.students % count ? 1 : 0);
+                int size = students / count + (i < students % count ? 1 : 0);
                 pk.add(new Pk(w, i + 1, size, combos));
             }
+        }
+        int sharedNo = 0;
+        for (Bin bin : bins) {
+            Work w = sharedWork(bin.parts, byCourse, bin.parts.get(0).work.out.limit, ++sharedNo);
+            pk.add(new Pk(w, bin.parts.get(0).no, bin.total, combos(w)));
         }
         long total = 0;
         for (Pk p : pk) total += p.size;
@@ -228,7 +339,8 @@ public final class PackageGenerator {
         }
 
         improve(pk, st);
-        enforceCaps(pk, st);
+        // bölümler bölünmesin istendiğinde sınır yüzünden paket çıkarılmaz
+        if (!options.mergeSmall) enforceCaps(pk, st);
         collect(pk, st);
 
         List<GroupResult> result = new ArrayList<>();
@@ -247,9 +359,7 @@ public final class PackageGenerator {
             if (list == null) throw new IllegalArgumentException("No section for course " + g.courses.get(i));
             domains[i] = new Domain(list);
         }
-        Arrays.sort(domains, (a, b) -> a.all.length != b.all.length
-                ? Integer.compare(a.all.length, b.all.length)
-                : a.course.compareTo(b.course));
+        sortDomains(domains);
         Work w = new Work(gi, g, domains, new GroupResult(g.key, reqL));
         GroupResult r = w.out;
 
@@ -287,6 +397,164 @@ public final class PackageGenerator {
             }
         }
         return w;
+    }
+
+    private static double combos(Work w) {
+        double combos = 1;
+        for (Domain d : w.domains) combos *= d.same.length;
+        return combos;
+    }
+
+    // ---- küçük grupları ortak pakete toplama ----
+
+    /** Yalnız en az iki üyeli kutular döner; ilk üyenin istek sırasıyla, üyeler de istek sırasıyla. */
+    private static List<Bin> merge(List<Work> works, Map<String, List<Sec>> byCourse, Map<String, Integer> caps,
+                                   int packageSize) {
+        List<Bin> bins = new ArrayList<>();
+        List<Work> small = new ArrayList<>();
+        for (Work w : works) {
+            if (w.group.each == 0 || w.out.limit == 0) continue;
+            int k = w.group.packages;
+            if (k == 1) small.add(w);
+            else bins.add(new Bin(new Part(w, k, w.group.students - (k - 1) * w.group.each), true));
+        }
+        small.sort((a, b) -> Integer.compare(b.group.students, a.group.students));
+        for (Work w : small) {
+            Part part = new Part(w, 1, w.group.students);
+            List<Bin> allowed = new ArrayList<>();
+            for (Bin bin : bins) {
+                if (fits(bin, w, caps, packageSize)) allowed.add(bin);
+            }
+            // sıralama kararlı: eşitlikte eski kutu önde
+            allowed.sort((a, b) -> {
+                int c = Integer.compare(commonWithUnion(b, w), commonWithUnion(a, w));
+                return c != 0 ? c : Integer.compare(b.total, a.total);
+            });
+            Bin chosen = null;
+            for (Bin bin : allowed) {
+                List<Part> parts = new ArrayList<>(bin.parts);
+                parts.add(part);
+                if (sharedWork(parts, byCourse, w.out.limit, 0) != null) {
+                    chosen = bin;
+                    break;
+                }
+            }
+            if (chosen != null) chosen.add(part);
+            else bins.add(new Bin(part, false));
+        }
+        List<Bin> result = new ArrayList<>();
+        for (Bin bin : bins) {
+            if (bin.parts.size() < 2) continue;
+            if (bin.host != null) resizeHost(bin, caps, packageSize);
+            bin.parts.sort((a, b) -> Integer.compare(a.work.gi, b.work.gi));
+            result.add(bin);
+        }
+        result.sort((a, b) -> Integer.compare(a.parts.get(0).work.gi, b.parts.get(0).work.gi));
+        return result;
+    }
+
+    private static boolean fits(Bin bin, Work w, Map<String, Integer> caps, int packageSize) {
+        if (bin.total + w.group.students > packageSize) return false;
+        for (Part part : bin.parts) {
+            List<String> other = part.work.group.courses;
+            int common = 0;
+            for (String course : w.group.courses) {
+                if (other.contains(course)) common++;
+            }
+            if (common == 0 || 2 * common < Math.min(other.size(), w.group.courses.size())) return false;
+            if (part.work.out.limit != w.out.limit) return false;
+        }
+        for (String course : w.group.courses) {
+            Integer cap = caps == null ? null : caps.get(course);
+            if (cap == null) continue;
+            int takers = takers(bin.parts, course);
+            if (takers > 0 && takers + w.group.students > cap) return false;
+        }
+        return true;
+    }
+
+    private static int takers(List<Part> parts, String course) {
+        int count = 0;
+        for (Part part : parts) {
+            if (part.work.group.courses.contains(course)) count += part.size;
+        }
+        return count;
+    }
+
+    private static int commonWithUnion(Bin bin, Work w) {
+        int count = 0;
+        for (String course : w.group.courses) {
+            if (takers(bin.parts, course) > 0) count++;
+        }
+        return count;
+    }
+
+    // misafir alan büyük grubun son paketi küçülür, boşalanlar diğer paketlerine gider
+    private static void resizeHost(Bin bin, Map<String, Integer> caps, int packageSize) {
+        Part host = bin.host;
+        Group g = host.work.group;
+        int guests = bin.total - host.size;
+        int last = Math.min(g.students / g.packages, packageSize - guests);
+        for (String course : g.courses) {
+            Integer cap = caps == null ? null : caps.get(course);
+            if (cap == null) continue;
+            int guestTakers = takers(bin.parts, course) - host.size;
+            if (guestTakers > 0) last = Math.min(last, cap - guestTakers);
+        }
+        host.size = last;
+        bin.total = guests + last;
+    }
+
+    /**
+     * Ortak paketin araması. Her farklı ders kümesine ayrı bir sanal hafta verilir: çakışma ve üst üste
+     * sınırı üye bazında tutar, ortak ders herkes için aynı şube olur. Program yoksa null.
+     */
+    private static Work sharedWork(List<Part> parts, Map<String, List<Sec>> byCourse, int limit, int sharedNo) {
+        List<Set<String>> sets = new ArrayList<>();
+        Set<String> union = new TreeSet<>();
+        Set<String> common = new TreeSet<>();
+        for (Part part : parts) {
+            Set<String> set = new HashSet<>(part.work.group.courses);
+            if (!sets.contains(set)) sets.add(set);
+            for (String course : set) {
+                if (!union.add(course)) common.add(course);
+            }
+        }
+        Domain[] domains = new Domain[union.size()];
+        int i = 0;
+        for (String course : union) {
+            int students = takers(parts, course);
+            List<Sec> list = new ArrayList<>();
+            for (Sec s : byCourse.get(course)) {
+                int[] mask = new int[DAYS * sets.size()];
+                for (int w = 0; w < sets.size(); w++) {
+                    if (sets.get(w).contains(course)) System.arraycopy(s.mask, 0, mask, DAYS * w, DAYS);
+                }
+                list.add(new Sec(s.src, s.id, s.cap, mask, students));
+            }
+            domains[i++] = new Domain(list);
+        }
+        sortDomains(domains);
+
+        int total = 0;
+        List<Member> members = new ArrayList<>();
+        for (Part part : parts) {
+            total += part.size;
+            members.add(new Member(part.work.group.key, part.size, part.no));
+        }
+        Work first = parts.get(0).work;
+        Work work = new Work(first.gi, new Group(first.group.key, new ArrayList<>(union), total, 1), domains,
+                new GroupResult(first.group.key, limit));
+        if (exists(domains, limit, work, MERGE_NODE_CAP) != Found.FOUND) return null;
+        work.members = parts;
+        work.shared = new Shared(sharedNo, total, new ArrayList<>(common), members);
+        return work;
+    }
+
+    private static void sortDomains(Domain[] domains) {
+        Arrays.sort(domains, (a, b) -> a.all.length != b.all.length
+                ? Integer.compare(a.all.length, b.all.length)
+                : a.course.compareTo(b.course));
     }
 
     private static boolean alwaysOverlap(Domain a, Domain b) {
@@ -351,16 +619,14 @@ public final class PackageGenerator {
     private static void collect(List<Pk> pk, State st) {
         for (Pk p : pk) {
             if (p.pick != null) {
-                List<Section> chosen = new ArrayList<>();
-                for (String course : p.work.group.courses) {
-                    for (Sec s : p.pick) {
-                        if (s.src.course.equals(course)) {
-                            chosen.add(s.src);
-                            break;
-                        }
+                if (p.work.members == null) {
+                    p.work.out.packages.add(new Pack(p.no, p.size, chosen(p.pick, p.work.group), null));
+                } else {
+                    for (Part part : p.work.members) {
+                        part.work.out.packages.add(new Pack(part.no, part.size,
+                                chosen(p.pick, part.work.group), p.work.shared));
                     }
                 }
-                p.work.out.packages.add(new Pack(p.no, p.size, chosen));
             } else {
                 List<String> full = new ArrayList<>();
                 for (Domain d : p.work.domains) {
@@ -378,15 +644,29 @@ public final class PackageGenerator {
         }
     }
 
+    /** Grubun kendi dersleri, istekteki sırayla. */
+    private static List<Section> chosen(Sec[] pick, Group group) {
+        List<Section> result = new ArrayList<>();
+        for (String course : group.courses) {
+            for (Sec s : pick) {
+                if (s.src.course.equals(course)) {
+                    result.add(s.src);
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
     private static void put(State st, Pk p, int sign) {
-        for (Sec s : p.pick) st.load[s.id] += sign * p.size;
+        for (Sec s : p.pick) st.load[s.id] += sign * s.count(p.size);
     }
 
     private static double costNow(Pk p, State st) {
         double c = 0;
-        int[] day = new int[DAYS];
+        int[] day = new int[p.pick[0].mask.length];
         for (Sec s : p.pick) {
-            c += sectionCost(s, st.load[s.id], p.size, st.ref);
+            c += sectionCost(s, st.load[s.id], s.count(p.size), st.ref);
             add(day, s);
         }
         return c + scheduleCost(day, p.pick, p.pick.length, st.reqL);
@@ -395,15 +675,15 @@ public final class PackageGenerator {
     // ---- maske işlemleri (sıcak yol: nesne üretmez) ----
 
     private static void add(int[] day, Sec s) {
-        for (int d = 0; d < DAYS; d++) day[d] |= s.mask[d];
+        for (int d = 0; d < s.mask.length; d++) day[d] |= s.mask[d];
     }
 
     private static void remove(int[] day, Sec s) {
-        for (int d = 0; d < DAYS; d++) day[d] &= ~s.mask[d];
+        for (int d = 0; d < s.mask.length; d++) day[d] &= ~s.mask[d];
     }
 
     private static boolean overlaps(int[] day, Sec s) {
-        for (int d = 0; d < DAYS; d++) {
+        for (int d = 0; d < s.mask.length; d++) {
             if ((day[d] & s.mask[d]) != 0) return true;
         }
         return false;
@@ -424,7 +704,7 @@ public final class PackageGenerator {
 
     // eklenen şubenin günlerinde sınır aşılıyor mu
     private static boolean limitOk(int[] day, Sec[] picked, int n, Sec added, int L) {
-        for (int d = 0; d < DAYS; d++) {
+        for (int d = 0; d < added.mask.length; d++) {
             if (added.mask[d] == 0) continue;
             int m = day[d];
             while (m != 0) {
@@ -456,7 +736,7 @@ public final class PackageGenerator {
     // programın kendi bedeli: boş saatler + İSTENEN sınırı aşan koşular
     private static double scheduleCost(int[] day, Sec[] picked, int n, int reqL) {
         double c = 0;
-        for (int d = 0; d < DAYS; d++) {
+        for (int d = 0; d < day.length; d++) {
             if (day[d] == 0) continue;
             c += idleCost(day[d]);
             int m = day[d];
@@ -487,14 +767,17 @@ public final class PackageGenerator {
     private static final class ExistsSearch {
         final Sec[][] dom;
         final int limit;
-        final int[] day = new int[DAYS];
+        final int nodeCap;
+        final int[] day;
         final Sec[] pick;
         int nodes;
         boolean capped;
 
-        ExistsSearch(Sec[][] dom, int limit) {
+        ExistsSearch(Sec[][] dom, int limit, int nodeCap) {
             this.dom = dom;
             this.limit = limit;
+            this.nodeCap = nodeCap;
+            this.day = new int[dom[0][0].mask.length];
             this.pick = new Sec[dom.length];
         }
 
@@ -502,7 +785,7 @@ public final class PackageGenerator {
             if (i == dom.length) return true;
             for (Sec s : dom[i]) {
                 if (capped) return false;
-                if (++nodes > EXISTS_NODE_CAP) {
+                if (++nodes > nodeCap) {
                     capped = true;
                     return false;
                 }
@@ -517,13 +800,17 @@ public final class PackageGenerator {
     }
 
     private static Found exists(Domain[] domains, int limit, Work witnessTarget) {
+        return exists(domains, limit, witnessTarget, EXISTS_NODE_CAP);
+    }
+
+    private static Found exists(Domain[] domains, int limit, Work witnessTarget, int nodeCap) {
         Sec[][] dom = new Sec[domains.length][];
         for (int i = 0; i < domains.length; i++) {
             dom[i] = new Sec[domains[i].same.length];
             for (int j = 0; j < dom[i].length; j++) dom[i][j] = domains[i].same[j][0];
         }
         Arrays.sort(dom, (a, b) -> Integer.compare(a.length, b.length));
-        ExistsSearch search = new ExistsSearch(dom, limit);
+        ExistsSearch search = new ExistsSearch(dom, limit, nodeCap);
         if (search.rec(0)) {
             if (witnessTarget != null) witnessTarget.witness = search.pick.clone();
             return Found.FOUND;
@@ -539,7 +826,7 @@ public final class PackageGenerator {
         final double[] lowerBound;
         final int limit;
         final int reqL;
-        final int[] day = new int[DAYS];
+        final int[] day;
         final Sec[] pick;
         final Sec[] out;
         double best;
@@ -552,6 +839,7 @@ public final class PackageGenerator {
             this.limit = limit;
             this.reqL = reqL;
             this.best = bound;
+            this.day = new int[dom[0][0].mask.length];
             this.pick = new Sec[dom.length];
             this.out = new Sec[dom.length];
             this.lowerBound = new double[dom.length + 1];
@@ -600,7 +888,7 @@ public final class PackageGenerator {
                 double bestCost = 0;
                 for (Sec s : group) {
                     if (hard && s.cap >= 0 && st.load[s.id] + size > s.cap) continue;
-                    double c = sectionCost(s, st.load[s.id], size, st.ref);
+                    double c = sectionCost(s, st.load[s.id], s.count(size), st.ref);
                     if (best == null || c < bestCost - EPS) {
                         best = s;
                         bestCost = c;

@@ -20,9 +20,10 @@ const UsageRow = memo(({ course, cap, onCapChange }) => {
                         const over = s.packages > fair
                         return (
                             <Chip key={s.sectionCode} size="small" variant="outlined"
-                                  className={s.students === 0 ? "usage-zero" : over ? "usage-over" : undefined}
+                                  className={s.students === 0 ? "usage-zero" : over ? "usage-over" : "usage-full"}
                                   icon={over ? <ArrowUpward titleAccess="Eşit paylaşımın üstünde"/> : undefined}
-                                  label={`${sectionNumber(s.sectionCode)} · ${s.students} öğrenci`}/>
+                                  label={`${sectionNumber(s.sectionCode)} · ${s.students > 0 ? `${s.students} öğrenci`
+                                      : s.outsideWindow ? "saat dışı" : "boş"}`}/>
                         )
                     })}
                 </div>
@@ -45,7 +46,8 @@ const SectionUsageTable = ({ usage, caps, onCapChange }) => {
         <div>
             <Typography variant="body2" className="muted">
                 Bir şubeye gelecek öğrenci sayısını sınırlamak için sayı yazıp yeniden üretin.
-                Ok işareti, eşit paylaşımdan fazla paket alan şubeyi gösterir.
+                Mavi şubelere öğrenci geliyor, soluk olanlar boş. Koyu mavi ve ok, eşit paylaşımdan fazla
+                paket alan şubeyi gösterir.
             </Typography>
             <div className="filters">
                 <TextField label="Ders ara" size="small" variant="outlined" value={q} className="filter-search"

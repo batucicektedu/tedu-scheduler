@@ -1,5 +1,6 @@
 package com.teduscheduler.controller;
 
+import com.teduscheduler.dto.CoursePackageAlternativesRequest;
 import com.teduscheduler.dto.CoursePackageRequest;
 import com.teduscheduler.dto.CoursePackageResponse;
 import com.teduscheduler.service.CoursePackageExcel;
@@ -34,6 +35,11 @@ public class CoursePackageController {
     @PostMapping("/api/course-packages/generate")
     public ResponseEntity<?> generate(@RequestBody CoursePackageRequest request) {
         return ResponseEntity.ok(packageService.generate(request));
+    }
+
+    @PostMapping("/api/course-packages/alternatives")
+    public ResponseEntity<?> alternatives(@RequestBody CoursePackageAlternativesRequest request) {
+        return ResponseEntity.ok(packageService.alternatives(request));
     }
 
     @PostMapping("/api/course-packages/export")

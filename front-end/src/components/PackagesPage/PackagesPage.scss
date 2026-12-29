@@ -1,5 +1,7 @@
 // Ortak düzen StudentsPage.scss içindeki .students-page kurallarından gelir.
-.packages-page {
+// Diyalog sayfanın dışında (portal) çizilir; aynı kurallar ona da uygulanır.
+.packages-page,
+.packages-dialog {
   .muted { color: #616161; }
   .small { font-size: 0.8rem; }
 
@@ -31,17 +33,58 @@
   .filters .filter-select { min-width: 200px; max-width: 100%; }
   .filters .filter-search { min-width: 240px; }
   .number-field { width: 170px; }
-  .number-field.wide { width: 250px; }
+  .number-field.wide { width: 320px; }
+
+  .time-window { min-width: 0; }
+  .window-title { font-weight: 600; margin-bottom: 8px; }
+  .window-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px 40px;
+    margin-bottom: 8px;
+  }
+  .window-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    .MuiChip-root { max-width: 100%; }
+  }
+  .window-blocked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .window-hour { width: 120px; max-width: 100%; }
+  .window-day { width: 150px; max-width: 100%; }
+  .outside-text { color: #a84300; }
+
+  .merge-row {
+    margin-bottom: 16px;
+    .MuiFormControlLabel-root { max-width: 100%; }
+    .MuiFormControlLabel-label { min-width: 0; overflow-wrap: anywhere; }
+  }
 
   .add-bar { align-items: flex-start; }
   .plan-picker { flex: 1 1 320px; min-width: 0; }
   .term-select { width: 110px; }
 
+  .group-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+    gap: 12px;
+  }
   .group-row {
+    min-width: 0;
     border: 1px solid #e0e0e0;
     border-radius: 4px;
     padding: 12px;
-    margin-bottom: 12px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -102,11 +145,50 @@
 
   .package-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(var(--card-min, 340px), 1fr));
     gap: 16px;
   }
+  .shared-block { margin-top: 12px; margin-bottom: 16px; }
+  .shared-title { font-weight: 600; margin-bottom: 8px; }
+  .shared-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+  }
+  .shared-card {
+    padding: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    ul { margin: 4px 0; padding-left: 18px; font-size: 0.875rem; }
+  }
+  .shared-line { font-weight: 600; overflow-wrap: anywhere; }
+  .common-mark {
+    display: inline-block;
+    padding: 0 6px;
+    border: 1px solid #757575;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    color: #424242;
+  }
+
   .package-card { padding: 12px; min-width: 0; }
   .package-title { font-weight: 600; }
+  .package-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+  }
+  // Kart yeterince genişse ders listesi haftalık programın yanına geçer.
+  .package-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0 20px;
+    > .week-grid { flex: 1.4 1 310px; min-width: 0; }
+    > .section-list { flex: 1 1 290px; min-width: 0; }
+  }
 
   .week-grid {
     display: grid;
@@ -119,6 +201,7 @@
   .week-day { text-align: center; font-weight: 600; padding-bottom: 2px; }
   .week-hour { color: #616161; }
   .week-line { border-top: 1px solid #e0e0e0; }
+  .week-off { background: #eeeeee; }
   .week-block {
     position: relative;
     display: flex;
@@ -135,6 +218,69 @@
     outline: 2px solid #e65100;
     outline-offset: -2px;
   }
+
+  // Alternatif takvimleri: kalkan kesik çizgili ve taralı, yeni yer kalın çerçeveli, değişmeyen sakin.
+  .week-block.leaving {
+    border: 2px dashed #1a1a1a;
+    background-image: repeating-linear-gradient(45deg,
+      rgba(255, 255, 255, 0.75) 0, rgba(255, 255, 255, 0.75) 4px, transparent 4px, transparent 8px);
+  }
+  .week-block.arriving {
+    border: 3px solid #1a1a1a;
+    font-weight: 700;
+  }
+  // Bir saatlik blokta iki satır çerçevenin içine sığsın.
+  .week-block.leaving,
+  .week-block.arriving { line-height: 1; }
+  .week-block.calm {
+    background-color: #fafafa;
+    border: 1px solid #bdbdbd;
+    border-left-width: 4px;
+    color: #555;
+  }
+  // Uzun blok çizgisi vurgu çerçevesinin içinde kalır.
+  .week-block.long-run.leaving,
+  .week-block.long-run.arriving { outline-offset: -5px; }
+
+  .alt-scenario {
+    padding: 12px;
+    margin-bottom: 16px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .alt-title { font-weight: 600; }
+  .alt-title:focus { outline: none; }
+  .alt-title:focus-visible { outline: 2px solid #1a56a0; }
+  .alt-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .alt-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 8px 0;
+    font-size: 0.8rem;
+    > span { display: inline-flex; align-items: center; gap: 6px; }
+    .week-block { width: 22px; height: 14px; margin: 0; background-color: #cfe3fa; }
+    .week-block.calm { background-color: #fafafa; border-left-color: #1a56a0; }
+  }
+  .alt-change {
+    border-top: 1px solid #e0e0e0;
+    padding-top: 8px;
+    margin-top: 8px;
+    min-width: 0;
+  }
+  .alt-change-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .alt-weeks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 20px;
+    > div { flex: 1 1 340px; min-width: 0; }
+  }
+  .alt-week-title { font-weight: 600; margin-top: 8px; }
+  .alt-lines { margin: 4px 0; padding-left: 18px; font-size: 0.85rem; }
+  .alt-metrics { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; margin: 4px 0; }
+  .trend-better { color: #1b5e20; font-weight: 600; }
+  .trend-worse { color: #a84300; font-weight: 600; }
+  .alt-apply { margin-top: 8px; }
 
   .section-list {
     list-style: none;
@@ -163,8 +309,16 @@
   .long-run-line.over { color: #a84300; }
 
   .usage-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 160px; }
-  .usage-zero { color: #616161; border-style: dashed; }
-  .usage-over { font-weight: 700; border-color: #424242; }
+  // Dolu şube mavi zeminli, payından fazlasını alan koyu mavi, boş olan soluk.
+  .usage-zero { color: #757575; border-color: #e0e0e0; }
+  .usage-full { font-weight: 700; color: #0d3c78; background: #d3e3fa; border-color: #1a56a0; }
+  .usage-over {
+    font-weight: 700;
+    color: #fff;
+    background: #1a56a0;
+    border-color: #1a56a0;
+    .MuiChip-icon { color: #fff; }
+  }
   .cap-field { width: 120px; }
 
   @media (max-width: 599px) {
@@ -180,7 +334,10 @@
     .group-row { padding: 8px; }
     .MuiAccordionSummary-root { padding: 0 8px; }
     .MuiAccordionDetails-root { padding: 8px; }
+    .group-rows,
+    .shared-grid,
     .package-grid { grid-template-columns: minmax(0, 1fr); }
+    .package-body { display: block; }
     .package-card { padding: 8px; }
     .week-grid { font-size: 9px; }
     .usage-table .MuiTableCell-root { padding: 6px 4px; }

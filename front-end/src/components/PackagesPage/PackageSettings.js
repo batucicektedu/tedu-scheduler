@@ -1,13 +1,97 @@
-import React from "react";
+import React, { useState } from "react";
 import {
-    Button, CircularProgress, FormControl, InputAdornment, InputLabel, MenuItem, Paper, Select, TextField,
-    Typography,
+    Button, Chip, CircularProgress, FormControl, FormControlLabel, InputAdornment, InputLabel, MenuItem, Paper,
+    Select, Switch, TextField, Typography,
 } from "@material-ui/core";
 import { Alert } from "@material-ui/lab";
-import { inRange, semesterKey } from "./packagesUtils";
+import { Cancel } from "@material-ui/icons";
+import {
+    addBlocked, blockText, clockText, DAY_LABELS, DAY_NAMES, DAY_ORDER, inRange, MAX_HOUR, MIN_HOUR, removeBlocked,
+    semesterKey, toggleDay, windowProblem,
+} from "./packagesUtils";
+
+const hoursFrom = (first, last) => Array.from({ length: last - first + 1 }, (v, i) => first + i)
+const START_HOURS = hoursFrom(MIN_HOUR, MAX_HOUR - 1)
+const END_HOURS = hoursFrom(MIN_HOUR + 1, MAX_HOUR)
+
+const SmallSelect = ({ id, label, value, onChange, options, className }) => (
+    <FormControl variant="outlined" size="small" className={className}>
+        <InputLabel id={id}>{label}</InputLabel>
+        <Select labelId={id} label={label} value={value} onChange={e => onChange(e.target.value)}>
+            {options.map(o => <MenuItem key={o.value} value={o.value} disabled={o.disabled}>{o.text}</MenuItem>)}
+        </Select>
+    </FormControl>
+)
+
+const hourOptions = (hours, after) =>
+    hours.map(h => ({ value: h, text: clockText(h), disabled: after !== undefined && h <= after }))
+const DAY_OPTIONS = DAY_ORDER.map(d => ({ value: d, text: DAY_NAMES[d] }))
+
+const TimeWindow = ({ value, onChange }) => {
+    const [draft, setDraft] = useState({ day: "Mo", start: 12, end: 13 })
+    const change = (field) => (v) => setDraft(d => ({ ...d, [field]: v }))
+    const problem = windowProblem(value)
+    return (
+        <div className="time-window">
+            <Typography variant="subtitle1" component="h3" className="window-title">
+                Derslerin konulabildiği saatler
+            </Typography>
+            <div className="window-row">
+                <div className="window-group" role="group" aria-label="Ders günleri">
+                    {DAY_ORDER.map(day => {
+                        const on = value.days.indexOf(day) !== -1
+                        return (
+                            <Chip key={day} label={DAY_LABELS[day]} aria-pressed={on}
+                                  color={on ? "primary" : "default"} variant={on ? "default" : "outlined"}
+                                  onClick={() => onChange(toggleDay(value, day))}/>
+                        )
+                    })}
+                </div>
+                <div className="window-group">
+                    <SmallSelect id="packages-window-start" label="Başlangıç" className="window-hour"
+                                 value={value.start} options={hourOptions(START_HOURS)}
+                                 onChange={start => onChange(
+                                     { ...value, start, end: value.end <= start ? start + 1 : value.end })}/>
+                    <SmallSelect id="packages-window-end" label="Bitiş" className="window-hour"
+                                 value={value.end} options={hourOptions(END_HOURS, value.start)}
+                                 onChange={end => onChange({ ...value, end })}/>
+                </div>
+                <div className="window-blocked">
+                    <Typography variant="body2" className="muted">Ders konmayan aralıklar</Typography>
+                    {value.blocked.length > 0 && (
+                        <div className="window-group">
+                            {value.blocked.map((b, i) => (
+                                <Chip key={`${b.day}-${b.start}`} label={blockText(b)}
+                                      onDelete={() => onChange(removeBlocked(value, i))}
+                                      deleteIcon={<Cancel titleAccess={`${blockText(b)} aralığını sil`}/>}/>
+                            ))}
+                        </div>
+                    )}
+                    <div className="window-group">
+                        <SmallSelect id="packages-blocked-day" label="Gün" className="window-day"
+                                     value={draft.day} options={DAY_OPTIONS} onChange={change("day")}/>
+                        <SmallSelect id="packages-blocked-start" label="Başlangıç" className="window-hour"
+                                     value={draft.start} options={hourOptions(START_HOURS)} onChange={change("start")}/>
+                        <SmallSelect id="packages-blocked-end" label="Bitiş" className="window-hour"
+                                     value={draft.end} options={hourOptions(END_HOURS)} onChange={change("end")}/>
+                        <Button variant="outlined" color="primary" disabled={draft.end <= draft.start}
+                                onClick={() => onChange(addBlocked(value, draft))}>
+                            Aralık ekle
+                        </Button>
+                    </div>
+                </div>
+            </div>
+            <Typography variant="body2" className="muted">
+                Bu saatlerin dışındaki şubeler kullanılmaz. Başka şubesi olmayan dersler pakete konur ve işaretlenir.
+            </Typography>
+            {problem && <Typography variant="body2" color="error" role="alert">{problem}</Typography>}
+        </div>
+    )
+}
 
 const PackageSettings = ({
     status, onRetry, semesters, selectedKey, onSemester, limit, onLimit, groupSize, onGroupSize,
+    timeWindow, onTimeWindow, mergeSmall, onMergeSmall,
 }) => {
     const badLimit = !inRange(limit, 1, 12)
     const badSize = !inRange(groupSize, 1, 5000)
@@ -48,6 +132,17 @@ const PackageSettings = ({
                            InputProps={{ endAdornment: <InputAdornment position="end">öğrenci</InputAdornment> }}
                            helperText={badSize ? "1–5000 arası yazın." : " "}/>
             </div>
+            <div className="merge-row">
+                <FormControlLabel label="Bölümleri bölme, küçükleri aynı pakette topla"
+                                  control={<Switch color="primary" checked={mergeSmall}
+                                                   inputProps={{ "aria-describedby": "packages-merge-help" }}
+                                                   onChange={e => onMergeSmall(e.target.checked)}/>}/>
+                <Typography variant="body2" className="muted" id="packages-merge-help">
+                    Her bölüm en az sayıda pakete yerleşir (45 öğrenci, 25'lik paketle 2 paket). Tek pakete sığan küçük
+                    bölümler, derslerinin en az yarısı ortak olan bölümlerle aynı pakete konur.
+                </Typography>
+            </div>
+            <TimeWindow value={timeWindow} onChange={onTimeWindow}/>
         </Paper>
     )
 }

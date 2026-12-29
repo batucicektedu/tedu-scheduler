@@ -10,6 +10,11 @@ export const generatePackages = (body) => {
     return api.post("/course-packages/generate", body)
 }
 
+// body: { semester, groupKey, packageNo, result }
+export const getAlternatives = (body) => {
+    return api.post("/course-packages/alternatives", body)
+}
+
 // result: generate yanıtı, ekranda gösterildiği gibi.
 export const exportPackages = (result) => {
     return api.post("/course-packages/export", result, { responseType: "blob" })
