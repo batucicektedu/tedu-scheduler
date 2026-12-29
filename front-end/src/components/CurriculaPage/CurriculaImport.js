@@ -8,6 +8,7 @@ import ExpandMoreIcon from "@material-ui/icons/ExpandMore";
 import CancelIcon from "@material-ui/icons/Cancel";
 import axios from "axios";
 import { CoursePlanService } from "../../service";
+import { hueClass } from "../PageNav/pageColors";
 import {
     fileCounts, firstNonXlsx, formatNumber, importErrorText, kindLabel, statusLabel, summarizeImport,
 } from "./curriculaUtils";
@@ -235,7 +236,7 @@ const CurriculaImport = ({ autoOpen, onSaved }) => {
     const saving = busy === "save"
 
     return (
-        <Accordion expanded={expanded} onChange={(e, v) => setExpanded(v)} className="section-card curricula-import">
+        <Accordion expanded={expanded} onChange={(e, v) => setExpanded(v)} className={`section-card curricula-import ${hueClass(3)}`}>
             <AccordionSummary expandIcon={<ExpandMoreIcon/>} aria-controls="curricula-import-body"
                               id="curricula-import-header">
                 <Typography variant="h6" component="h2">Müfredat Dosyası İçe Aktar</Typography>

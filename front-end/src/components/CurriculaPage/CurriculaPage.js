@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Typography } from "@material-ui/core";
 import { CoursePlanService } from "../../service";
-import PageNav from "../PageNav/PageNav";
+import PageHeader from "../PageNav/PageHeader";
 import CurriculaImport from "./CurriculaImport";
 import CurriculaList from "./CurriculaList";
 import CurriculaDetail from "./CurriculaDetail";
@@ -51,10 +50,7 @@ const CurriculaPage = () => {
     return (
         <div className="students-page curricula-page">
             <div className="students-container">
-                <div className="page-header">
-                    <Typography variant="h4" component="h1">Müfredatlar</Typography>
-                    <PageNav/>
-                </div>
+                <PageHeader/>
 
                 <CurriculaImport autoOpen={autoOpen} onSaved={handleSaved}/>
 

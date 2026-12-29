@@ -1,13 +1,14 @@
 import React from "react";
 import { Link as RouterLink, useLocation } from "react-router-dom";
 import { Link } from "@material-ui/core";
+import { Event, MenuBook, People, ViewWeek } from "@material-ui/icons";
 import "./PageNav.scss";
 
 export const PAGES = [
-    { to: "/", label: "Haftalık Program" },
-    { to: "/students", label: "Öğrenci Yönetimi" },
-    { to: "/curricula", label: "Müfredatlar" },
-    { to: "/packages", label: "Ders Paketleri" },
+    { to: "/", label: "Haftalık Program", icon: Event, hue: "hue-brown" },
+    { to: "/students", label: "Öğrenci Yönetimi", icon: People, hue: "hue-violet" },
+    { to: "/curricula", label: "Müfredatlar", icon: MenuBook, hue: "hue-teal" },
+    { to: "/packages", label: "Ders Paketleri", icon: ViewWeek, hue: "hue-blue" },
 ]
 
 // Sayfalar arası küçük gezinme satırı; bulunulan sayfa kalın ve aria-current="page".

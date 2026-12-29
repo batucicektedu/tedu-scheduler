@@ -7,6 +7,7 @@ import { Alert } from "@material-ui/lab";
 import { ExpandMore } from "@material-ui/icons";
 import { SavedPackagesService } from "../../service";
 import { normalizeSearch } from "../CurriculaPage/curriculaUtils";
+import { hueClass } from "../PageNav/pageColors";
 import { changedText, savedErrorText } from "./savedUtils";
 
 const SEARCH_FROM = 9
@@ -111,7 +112,7 @@ const SavedPackages = ({ saved, openDisabled, onRenamed, onDeleted }) => {
     }
 
     return (
-        <Accordion expanded={expanded} onChange={(e, v) => setExpanded(v)} className="section-card saved-card">
+        <Accordion expanded={expanded} onChange={(e, v) => setExpanded(v)} className={`section-card saved-card ${hueClass(4)}`}>
             <AccordionSummary expandIcon={<ExpandMore/>} ref={summaryRef} id="saved-header"
                               aria-controls="saved-body">
                 <Typography variant="h6" component="h2">Kayıtlı paketler</Typography>

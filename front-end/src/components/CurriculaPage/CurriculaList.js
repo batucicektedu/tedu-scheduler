@@ -1,9 +1,10 @@
 import React, { useImperativeHandle, useMemo, useRef, useState, forwardRef } from "react";
 import {
-    Button, CircularProgress, FormControl, InputLabel, MenuItem, Paper, Select, Table, TableBody,
+    Button, Chip, CircularProgress, FormControl, InputLabel, MenuItem, Paper, Select, Table, TableBody,
     TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@material-ui/core";
 import { Alert } from "@material-ui/lab";
+import { hueClass } from "../PageNav/pageColors";
 import {
     distinctFaculties, distinctKinds, facultyLabel, filterPlans, formatNumber, hasNoItems, kindLabel,
     listErrorText,
@@ -27,7 +28,7 @@ const CurriculaList = forwardRef(({ plans, status, onRetry, selectedId, onSelect
     const clear = () => { setFaculty(""); setKind(""); setQ("") }
 
     return (
-        <Paper className="section-card">
+        <Paper className={`section-card ${hueClass(1)}`}>
             <Typography variant="h6" component="h2">Müfredat Listesi</Typography>
             <div className="filters">
                 <FormControl variant="outlined" size="small" className="filter-select">
@@ -110,7 +111,10 @@ const CurriculaList = forwardRef(({ plans, status, onRetry, selectedId, onSelect
                                                 {[kindLabel(p.kind), p.label, facultyLabel(p.faculty)].join(" · ")}
                                             </div>
                                         </TableCell>
-                                        <TableCell className="hide-xs">{kindLabel(p.kind)}</TableCell>
+                                        <TableCell className="hide-xs">
+                                            <Chip size="small" label={kindLabel(p.kind)}
+                                                  className={`kind-chip ${hueClass(kinds.indexOf(p.kind))}`}/>
+                                        </TableCell>
                                         <TableCell className="hide-xs">{p.label}</TableCell>
                                         <TableCell className="hide-xs">{facultyLabel(p.faculty)}</TableCell>
                                         <TableCell className="hide-xs" align="right">{empty ? "—" : p.courseCount}</TableCell>

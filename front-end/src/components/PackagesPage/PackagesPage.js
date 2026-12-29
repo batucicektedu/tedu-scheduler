@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Typography } from "@material-ui/core";
 import { CoursePackageService, CoursePlanService, SectionCapacityService, SemesterService } from "../../service";
-import PageNav from "../PageNav/PageNav";
+import PageHeader from "../PageNav/PageHeader";
 import PackageSettings from "./PackageSettings";
 import PackageGroups from "./PackageGroups";
 import PackageResults from "./PackageResults";
@@ -388,10 +387,7 @@ const PackagesPage = () => {
     return (
         <div className="students-page packages-page">
             <div className="students-container">
-                <div className="page-header">
-                    <Typography variant="h4" component="h1">Ders Paketleri</Typography>
-                    <PageNav/>
-                </div>
+                <PageHeader/>
 
                 <SavedPackages saved={savedList} openDisabled={semesterStatus !== "ok" || !rowsRestored}
                                onRenamed={handleRenamed} onDeleted={handleDeleted}/>

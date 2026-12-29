@@ -1,0 +1,180 @@
+// Öğrenci Yönetimi, Müfredatlar ve Ders Paketleri sayfalarının renkleri. Yerleşim kuralları sayfaların kendi dosyalarında.
+// #root: sayfa dosyaları sonradan yüklense de bu kurallar geçerli olsun.
+// Renk hiçbir yerde tek başına bilgi taşımaz; yazı ve işaretler aynen durur.
+#root .students-page {
+  --page-dark: #46308f;
+  --page: #6b46c1;
+  --page-end: #b8336a;
+  background: linear-gradient(180deg, #e4eafb 0, #f3f6fc 460px);
+}
+// Kenar boşluğu da sayfanın renginde olsun.
+body:has(.students-page) {
+  background: linear-gradient(180deg, #dfe7fb 0, #f3f6fc 460px) no-repeat #f3f6fc;
+  #root .students-page { background: none; }
+}
+#root .curricula-page {
+  --page-dark: #0b5563;
+  --page: #0f7c7a;
+  --page-end: #2e7d32;
+}
+#root .packages-page {
+  --page-dark: #163a86;
+  --page: #1f5fbf;
+  --page-end: #0f7c7a;
+}
+
+.hue-blue { --accent: #1f5fbf; --deep: #163a86; --tint: #e8f0fd; --line: #c3d7f8; }
+.hue-teal { --accent: #0f7c7a; --deep: #0a5553; --tint: #e2f5f3; --line: #b2dfda; }
+.hue-violet { --accent: #6b46c1; --deep: #46308f; --tint: #f0eafc; --line: #d5c7f4; }
+.hue-brown { --accent: #8d5a3b; --deep: #5d3a24; --tint: #f7f0ea; --line: #e3d0c2; }
+.hue-rose { --accent: #b8336a; --deep: #842049; --tint: #fdebf2; --line: #f3c4d7; }
+.hue-green { --accent: #2e7d32; --deep: #1b5e20; --tint: #e8f5e9; --line: #bfe0c1; }
+
+#root .students-page .page-header {
+  align-items: center;
+  padding: 18px 24px;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(105deg, var(--page-dark), var(--page) 55%, var(--page-end));
+  box-shadow: 0 4px 14px rgba(31, 59, 125, 0.28);
+}
+#root .students-page .page-header h1 { font-weight: 600; }
+#root .students-page .page-nav { gap: 6px 8px; }
+#root .students-page .page-nav .page-nav-link {
+  padding: 6px 14px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.2);
+}
+#root .students-page .page-nav .page-nav-link:hover { background: rgba(0, 0, 0, 0.38); text-decoration: none; }
+#root .students-page .page-nav .page-nav-link:focus-visible { outline-color: #fff; }
+#root .students-page .page-nav .page-nav-link.current { color: var(--page-dark); background: #fff; }
+
+// Kartlar: üstte renk çizgisi, renkli başlık.
+#root .students-page .section-card {
+  border-radius: 12px;
+  border-top: 5px solid var(--accent, #1f5fbf);
+}
+#root .students-page .section-card.MuiAccordion-root::before { display: none; }
+#root .students-page .section-card.MuiAccordion-root { padding: 4px; }
+#root .students-page .section-card > .MuiTypography-h6,
+#root .students-page .section-card > .detail-head > .MuiTypography-h6,
+#root .students-page .section-card > .MuiAccordionSummary-root .MuiTypography-h6 {
+  color: var(--deep, #163a86);
+  font-weight: 700;
+}
+#root .students-page .section-card > .MuiTypography-h6::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 10px;
+  border-radius: 4px;
+  background: var(--accent, #1f5fbf);
+}
+
+// Tablolar
+#root .students-page .section-card .MuiTableCell-head {
+  color: var(--deep, #163a86);
+  background: var(--tint, #e8f0fd);
+  font-weight: 700;
+}
+#root .students-page .section-card .MuiTableRow-hover:hover { background-color: var(--tint, #e8f0fd); }
+
+// Özet etiketleri sırayla renklenir.
+#root .students-page .summary-chips .MuiChip-root:not(.chip-warning):not(.chip-error) { font-weight: 600; color: #163a86; background: #dbe7fc; }
+#root .students-page .summary-chips .MuiChip-root:not(.chip-warning):not(.chip-error):nth-child(4n + 2) { color: #0a5553; background: #cdeeea; }
+#root .students-page .summary-chips .MuiChip-root:not(.chip-warning):not(.chip-error):nth-child(4n + 3) { color: #46308f; background: #e6dcfa; }
+#root .students-page .summary-chips .MuiChip-root:not(.chip-warning):not(.chip-error):nth-child(4n + 4) { color: #842049; background: #fbdbe7; }
+
+// Müfredatlar
+#root .curricula-page .kind-chip { font-weight: 600; color: var(--deep); background: var(--tint); border: 1px solid var(--line); }
+#root .curricula-page .semester-title {
+  padding: 6px 12px;
+  border-radius: 8px 8px 0 0;
+  color: #fff;
+  background: var(--accent);
+}
+#root .curricula-page .elective-row { background: #fff8e8; }
+#root .curricula-page .elective-chip { color: #7a4800; border-color: #d99a2b; }
+#root .curricula-page .total-row td { background: var(--tint); }
+
+// Ders Paketleri: ayar bölümleri
+#root .packages-page .merge-row,
+#root .packages-page .capacity-block,
+#root .packages-page .time-window {
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--accent);
+  border-radius: 10px;
+  background: var(--tint);
+}
+#root .packages-page .window-title { color: var(--deep); }
+#root .packages-page .merge-row .MuiFormControlLabel-label { color: var(--deep); font-weight: 600; }
+#root .packages-page .time-window .MuiOutlinedInput-root,
+#root .packages-page .capacity-block .MuiButton-outlined { background: #fff; }
+
+// Program satırları ve sonuç kartları aynı renkte
+#root .packages-page .group-row {
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--accent);
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--tint) 0, #fff 96px);
+}
+#root .packages-page .group-title,
+#root .packages-page .group-name { color: var(--deep); }
+#root .packages-page .course-chips .MuiChip-root { color: var(--deep); background: #fff; border: 1px solid var(--line); }
+#root .packages-page .course-chips .MuiChip-root:hover { background: var(--tint); }
+#root .packages-page .result-group.MuiAccordion-root {
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--accent);
+  border-radius: 10px;
+  overflow: hidden;
+}
+#root .packages-page .result-group.MuiAccordion-root::before { display: none; }
+#root .packages-page .result-group > .MuiAccordionSummary-root { background: var(--tint); }
+#root .packages-page .package-card { border-color: var(--line); border-radius: 10px; overflow: hidden; }
+#root .packages-page .package-card .package-head {
+  margin: -12px -12px 8px;
+  padding: 8px 12px;
+  background: var(--tint);
+  border-bottom: 1px solid var(--line);
+}
+#root .packages-page .package-card .package-title { color: var(--deep); }
+#root .packages-page .package-card .package-head .MuiButton-outlined { background: #fff; }
+#root .packages-page .shared-card { border-color: #d5c7f4; border-left: 5px solid #6b46c1; border-radius: 10px; background: #f8f5fe; }
+#root .packages-page .result-tabs .Mui-selected { color: var(--deep, #163a86); font-weight: 700; }
+
+@media (max-width: 599px) {
+  #root .students-page .page-header { padding: 14px; border-radius: 10px; }
+  #root .students-page .page-nav .page-nav-link { padding: 5px 10px; }
+  #root .packages-page .merge-row,
+  #root .packages-page .capacity-block,
+  #root .packages-page .time-window { padding: 10px; }
+  #root .packages-page .package-card .package-head { margin: -8px -8px 8px; padding: 8px; }
+}
+
+#root .students-page .page-header h1 { display: flex; align-items: center; gap: 12px; }
+#root .students-page .page-icon {
+  width: 40px;
+  height: 40px;
+  padding: 7px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+// Ana ekranın altındaki sayfa düğmeleri
+.page-buttons .MuiButton-root.page-button {
+  color: var(--deep);
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.page-buttons .MuiButton-root.page-button:hover { color: #fff; background: var(--accent); }
+
+// Pencereler sayfanın dışında çizilir (portal).
+.packages-dialog .MuiDialogTitle-root {
+  color: #fff;
+  background: linear-gradient(105deg, #163a86, #1f5fbf 55%, #0f7c7a);
+}

@@ -33,7 +33,7 @@
   .filters .filter-select { min-width: 200px; max-width: 100%; }
   .filters .filter-search { min-width: 240px; }
   .number-field { width: 170px; }
-  .number-field.wide { width: 320px; }
+  .number-field.wide { flex: 1 1 250px; max-width: 320px; }
 
   .time-window { min-width: 0; }
   .window-title { font-weight: 600; margin-bottom: 8px; }

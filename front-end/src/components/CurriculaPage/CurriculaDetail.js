@@ -6,6 +6,7 @@ import {
 import { Alert } from "@material-ui/lab";
 import axios from "axios";
 import { CoursePlanService } from "../../service";
+import { hueClass } from "../PageNav/pageColors";
 import {
     detailErrorText, formatDateTime, formatNumber, hasNoItems, isElective, itemCodeText, itemNameText,
     planTitle, semesterLabel,
@@ -16,7 +17,7 @@ const prefersReducedMotion = () =>
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 const SemesterTable = ({ sem }) => (
-    <div className="semester-block">
+    <div className={`semester-block ${hueClass(sem.semester - 1)}`}>
         <Typography variant="subtitle1" component="h3" className="semester-title">{semesterLabel(sem.semester)}</Typography>
         <TableContainer>
             <Table size="small" aria-label={semesterLabel(sem.semester)}>
@@ -101,7 +102,7 @@ const CurriculaDetail = ({ id, listPlan, reloadKey, onBack }) => {
     const imported = plan ? formatDateTime(plan.importedAt) : ""
 
     return (
-        <Paper className="section-card" ref={cardRef} aria-busy={state.status === "loading"}>
+        <Paper className={`section-card ${hueClass(0)}`} ref={cardRef} aria-busy={state.status === "loading"}>
             <div className="detail-head">
                 <Typography variant="h6" component="h2" tabIndex={-1} ref={headingRef} className="detail-title wrap-text">
                     {planTitle(plan)}

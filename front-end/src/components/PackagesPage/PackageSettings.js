@@ -5,6 +5,7 @@ import {
 } from "@material-ui/core";
 import { Alert } from "@material-ui/lab";
 import { Cancel } from "@material-ui/icons";
+import { hueClass } from "../PageNav/pageColors";
 import CapacityImport from "./CapacityImport";
 import {
     addBlocked, blockText, capacityStatusText, clockText, DAY_LABELS, DAY_NAMES, DAY_ORDER, inRange, MAX_HOUR, MIN_HOUR, removeBlocked,
@@ -46,7 +47,7 @@ const TimeWindow = ({ value, onChange }) => {
     const change = (field) => (v) => setDraft(d => ({ ...d, [field]: v }))
     const problem = windowProblem(value)
     return (
-        <div className="time-window">
+        <div className={`time-window ${hueClass(2)}`}>
             <Typography variant="subtitle1" component="h3" className="window-title">
                 Derslerin konulabildiği saatler
             </Typography>
@@ -107,7 +108,7 @@ const TimeWindow = ({ value, onChange }) => {
 const Capacities = ({ semester, capacity, onRetry, use, onUse, onSaved }) => {
     const [open, setOpen] = useState(false)
     return (
-        <div className="capacity-block">
+        <div className={`capacity-block ${hueClass(0)}`}>
             <Typography variant="subtitle1" component="h3" className="window-title">Şube kapasiteleri</Typography>
             <div className="capacity-row">
                 <FormControlLabel label="Şube kapasitelerini kullan"
@@ -151,7 +152,7 @@ const PackageSettings = ({
     const badLimit = !inRange(limit, 1, 12)
     const badSize = !inRange(groupSize, 1, 5000)
     return (
-        <Paper className="section-card">
+        <Paper className={`section-card ${hueClass(0)}`}>
             <Typography variant="h6" component="h2">Ayarlar</Typography>
             {status === "loading" && (
                 <div className="center-box"><CircularProgress aria-label="Dönemler yükleniyor"/></div>
@@ -191,7 +192,7 @@ const PackageSettings = ({
                            InputProps={{ endAdornment: <InputAdornment position="end">öğrenci</InputAdornment> }}
                            helperText={badSize ? "1–5000 arası yazın." : " "}/>
             </div>
-            <div className="merge-row">
+            <div className={`merge-row ${hueClass(1)}`}>
                 <FormControlLabel label="Bölümleri bölme, küçükleri aynı pakette topla"
                                   control={<Switch color="primary" checked={mergeSmall}
                                                    inputProps={{ "aria-describedby": "packages-merge-help" }}

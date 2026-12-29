@@ -53,7 +53,7 @@ const SectionUsageTable = ({ usage, caps, onCapChange }) => {
             <Typography variant="body2" className="muted">
                 Bir şubeye gelecek öğrenci sayısını sınırlamak için sayı yazıp yeniden üretin.
                 Mavi şubelere öğrenci geliyor, soluk olanlar boş. Koyu mavi ve ok, eşit paylaşımdan fazla
-                paket alan şubeyi gösterir.
+                paket alan şubeyi gösterir. Turuncu ve ünlem, kapasitesi aşılan şubedir.
             </Typography>
             <div className="filters">
                 <TextField label="Ders ara" size="small" variant="outlined" value={q} className="filter-search"

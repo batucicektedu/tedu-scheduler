@@ -5,6 +5,7 @@ import {
 } from "@material-ui/core";
 import { Alert, Autocomplete } from "@material-ui/lab";
 import { Close, SwapHoriz } from "@material-ui/icons";
+import { hueClass } from "../PageNav/pageColors";
 import { facultyLabel, hasNoItems, normalizeSearch } from "../CurriculaPage/curriculaUtils";
 import {
     addCourse, autoPackageCount, courseMatches, effectivePackageCount, groupLabel, perPackage, planText,
@@ -89,7 +90,7 @@ const CourseAdder = ({ courses, chosen, onPick }) => {
 }
 
 const GroupRow = memo(({
-    row, plan, detail, courses, offered, groupSize, mergeSmall, capped, capacities, tried, onChange, onRemove, onRetryDetail,
+    row, index, plan, detail, courses, offered, groupSize, mergeSmall, capped, capacities, tried, onChange, onRemove, onRetryDetail,
 }) => {
     const key = rowKey(row)
     const data = detail && detail.data
@@ -113,7 +114,7 @@ const GroupRow = memo(({
     }
 
     return (
-        <div className="group-row">
+        <div className={`group-row ${hueClass(index)}`}>
             <div className="group-row-head">
                 <Typography variant="subtitle1" component="h3" className="group-title">{title}</Typography>
                 <IconButton size="small" aria-label={`Kaldır: ${title}`} title="Kaldır" onClick={() => onRemove(key)}>
@@ -195,7 +196,7 @@ const PackageGroups = ({
     }, [plans])
 
     return (
-        <Paper className="section-card">
+        <Paper className={`section-card ${hueClass(1)}`}>
             <Typography variant="h6" component="h2">Paketler kimler için?</Typography>
 
             {plansStatus === "loading" && (
@@ -224,8 +225,8 @@ const PackageGroups = ({
                 <Typography className="empty-text">Yukarıdan bir ya da birkaç müfredat seçip ekleyin.</Typography>
             )}
             <div className="group-rows">
-                {rows.map(row => byId[row.planId] && (
-                    <GroupRow key={rowKey(row)} row={row} plan={byId[row.planId]} detail={details[row.planId]}
+                {rows.map((row, i) => byId[row.planId] && (
+                    <GroupRow key={rowKey(row)} row={row} index={i} plan={byId[row.planId]} detail={details[row.planId]}
                               courses={courses} offered={offered} groupSize={groupSize} mergeSmall={mergeSmall}
                               capped={!!capsNote} capacities={capacities} tried={tried}
                               onChange={onChange} onRemove={onRemove} onRetryDetail={onRetryDetail}/>

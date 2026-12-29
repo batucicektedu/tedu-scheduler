@@ -7,7 +7,8 @@ import {
 import { Alert } from "@material-ui/lab";
 import cogoToast from "cogo-toast";
 import { StudentService } from "../../service";
-import PageNav from "../PageNav/PageNav";
+import PageHeader from "../PageNav/PageHeader";
+import { hueClass } from "../PageNav/pageColors";
 import "./StudentsPage.scss";
 
 const errorText = (err) => {
@@ -102,12 +103,9 @@ const StudentsPage = () => {
     return (
         <div className="students-page">
             <div className="students-container">
-                <div className="page-header">
-                    <Typography variant="h4" component="h1">Öğrenci Yönetimi</Typography>
-                    <PageNav/>
-                </div>
+                <PageHeader/>
 
-                <Paper className="section-card">
+                <Paper className={`section-card ${hueClass(3)}`}>
                     <Typography variant="h6">Öğrenci Verisi İçe Aktar</Typography>
                     <form className="import-form" onSubmit={handleImport}>
                         <TextField label="Yönetici Anahtarı" type="password" value={key}
@@ -152,7 +150,7 @@ const StudentsPage = () => {
                     )}
                 </Paper>
 
-                <Paper className="section-card">
+                <Paper className={`section-card ${hueClass(1)}`}>
                     <Typography variant="h6">Müfredatlar</Typography>
                     <TableContainer>
                         <Table size="small">
@@ -185,7 +183,7 @@ const StudentsPage = () => {
                     </TableContainer>
                 </Paper>
 
-                <Paper className="section-card">
+                <Paper className={`section-card ${hueClass(2)}`}>
                     <Typography variant="h6">Öğrenciler</Typography>
                     <div className="filters">
                         <FormControl variant="outlined" size="small" style={{ minWidth: 200 }}>

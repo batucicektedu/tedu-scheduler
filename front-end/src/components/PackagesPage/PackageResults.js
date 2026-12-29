@@ -5,6 +5,7 @@ import {
 } from "@material-ui/core";
 import { Alert } from "@material-ui/lab";
 import { ExpandMore, GetApp, Save } from "@material-ui/icons";
+import { hueClass } from "../PageNav/pageColors";
 import PackageCard from "./PackageCard";
 import AlternativesDialog from "./AlternativesDialog";
 import SaveDialog from "./SaveDialog";
@@ -43,9 +44,10 @@ const GroupBody = ({ group, overflow, gaps, timeWindow, maxGap, maxIdle, onSugge
 }
 
 const GroupAccordion = memo(({
-    group, overflow, gaps, expanded, onToggle, timeWindow, maxGap, maxIdle, onSuggest, suggestBlocked, onSave,
+    group, index, overflow, gaps, expanded, onToggle, timeWindow, maxGap, maxIdle, onSuggest, suggestBlocked, onSave,
 }) => (
-    <Accordion variant="outlined" expanded={expanded} TransitionProps={{ unmountOnExit: true }}
+    <Accordion variant="outlined" className={`result-group ${hueClass(index)}`} expanded={expanded}
+               TransitionProps={{ unmountOnExit: true }}
                onChange={(e, open) => onToggle(group.key, open)}>
         <AccordionSummary expandIcon={<ExpandMore/>}>
             <div className="group-head">
@@ -153,7 +155,7 @@ const PackageResults = ({
         : generating ? "Paketler üretiliyor." : ""
 
     return (
-        <Paper className="section-card">
+        <Paper className={`section-card ${hueClass(2)}`}>
             <Typography variant="h6" component="h2" tabIndex={-1} ref={headingRef} className="results-title">
                 Paketler
             </Typography>
@@ -221,7 +223,7 @@ const PackageResults = ({
                     </div>
                     {shown.length === 0 && <Typography className="muted">Süzgece uyan program yok.</Typography>}
                     {shown.map((g, i) => (
-                        <GroupAccordion key={g.key} group={g} overflow={overflows.get(g.key)} gaps={gapAlerts.get(g.key)} onToggle={toggle}
+                        <GroupAccordion key={g.key} group={g} index={result.groups.indexOf(g)} overflow={overflows.get(g.key)} gaps={gapAlerts.get(g.key)} onToggle={toggle}
                                         maxGap={result.maxGapHours} maxIdle={result.maxIdleHours} onSave={saveCard} timeWindow={result.timeWindow}
                                         onSuggest={setSuggestFor} suggestBlocked={suggestBlocked}
                                         expanded={open[g.key] !== undefined ? open[g.key] : shown.length <= 3 || i === 0}/>
