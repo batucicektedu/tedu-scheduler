@@ -190,7 +190,11 @@ public class CoursePackageResponse {
         private int packages;
         private int students;
         private boolean outsideWindow;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private Integer capacity; // kayıtlı şube kapasitesi
 
+        public Integer getCapacity() { return capacity; }
+        public void setCapacity(Integer capacity) { this.capacity = capacity; }
         public String getSectionCode() { return sectionCode; }
         public void setSectionCode(String sectionCode) { this.sectionCode = sectionCode; }
         public int getPackages() { return packages; }
@@ -231,7 +235,11 @@ public class CoursePackageResponse {
     private boolean mergeSmall;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Integer packageSize;
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    private boolean useCapacities;
 
+    public boolean isUseCapacities() { return useCapacities; }
+    public void setUseCapacities(boolean useCapacities) { this.useCapacities = useCapacities; }
     public String getSemesterName() { return semesterName; }
     public void setSemesterName(String semesterName) { this.semesterName = semesterName; }
     public int getMaxConsecutiveHours() { return maxConsecutiveHours; }

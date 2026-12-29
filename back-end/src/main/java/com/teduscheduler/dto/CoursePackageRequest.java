@@ -36,7 +36,10 @@ public class CoursePackageRequest {
     private CoursePackageTimeWindow timeWindow;
     private Boolean mergeSmall;
     private Integer packageSize;
+    private Boolean useCapacities;
 
+    public Boolean getUseCapacities() { return useCapacities; }
+    public void setUseCapacities(Boolean useCapacities) { this.useCapacities = useCapacities; }
     public String getSemester() { return semester; }
     public void setSemester(String semester) { this.semester = semester; }
     public Integer getMaxConsecutiveHours() { return maxConsecutiveHours; }

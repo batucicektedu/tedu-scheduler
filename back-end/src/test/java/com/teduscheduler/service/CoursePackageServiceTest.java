@@ -6,7 +6,9 @@ import com.teduscheduler.dto.CoursePackageCourseDto;
 import com.teduscheduler.dto.CoursePackageRequest;
 import com.teduscheduler.dto.CoursePackageResponse;
 import com.teduscheduler.dto.CoursePackageTimeWindow;
+import com.teduscheduler.model.SectionCapacity;
 import com.teduscheduler.model.Semester;
+import com.teduscheduler.repository.SectionCapacityRepository;
 import com.teduscheduler.repository.CourseRepository;
 import com.teduscheduler.repository.SemesterRepository;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,9 @@ public class CoursePackageServiceTest {
 
     @Mock
     private SemesterRepository semesterRepository;
+
+    @Mock
+    private SectionCapacityRepository capacityRepository;
 
     @InjectMocks
     private CoursePackageService service;
@@ -729,5 +734,146 @@ public class CoursePackageServiceTest {
         }
         assertEquals("Ekrandaki paketler güncel ders listesine uymuyor. Paketleri yeniden üretin.",
                 alternativesError(alternativesFor("a", 1, shown)));
+    }
+
+    // ---- şube kapasiteleri ----
+
+    /** "A_01", 25, "A_02", 26 ... */
+    private void capacities(Object... pairs) {
+        List<SectionCapacity> list = new ArrayList<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            SectionCapacity c = new SectionCapacity();
+            c.setSectionCode((String) pairs[i]);
+            c.setCapacity((Integer) pairs[i + 1]);
+            list.add(c);
+        }
+        when(capacityRepository.findBySemesterId(1)).thenReturn(list);
+    }
+
+    private static CoursePackageRequest capped(CoursePackageRequest r) {
+        r.setUseCapacities(true);
+        return r;
+    }
+
+    @Test
+    public void withoutTheFlagCapacitiesAreNotEvenRead() throws Exception {
+        data(row("A", 1, "01", "Mo", 9, 10));
+        for (Boolean flag : new Boolean[]{null, false}) {
+            CoursePackageRequest r = request(group("a", 30, 3, "A"));
+            r.setUseCapacities(flag);
+            String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(service.generate(r));
+            assertFalse(json.contains("capacity"));
+            assertFalse(json.contains("useCapacities"));
+        }
+        service.generate(merging(25, auto("a", 30, "A")));
+        verifyNoInteractions(capacityRepository);
+    }
+
+    @Test
+    public void storedCapacityNeverLeavesAPackageUnplaced() throws Exception {
+        data(row("A", 1, "01", "Mo", 9, 10));
+        capacities("A_01", 10);
+        CoursePackageResponse response = service.generate(capped(request(group("a", 30, 3, "A"))));
+        CoursePackageResponse.Group g = response.getGroups().get(0);
+        assertEquals(0, g.getUnplacedPackages());
+        assertTrue(g.getMessages().isEmpty());
+        CoursePackageResponse.CourseUsage usage = response.getSectionUsage().get(0);
+        assertNull(usage.getCap());
+        assertEquals(30, usage.getSections().get(0).getStudents());
+        assertEquals(Integer.valueOf(10), usage.getSections().get(0).getCapacity());
+        String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response);
+        assertTrue(json.contains("\"useCapacities\":true"));
+        assertTrue(json.contains("\"capacity\":10"));
+    }
+
+    @Test
+    public void capacitySteersTheSectionChoice() {
+        data(row("A", 1, "01", "Mo", 9, 10), row("A", 2, "02", "Tu", 9, 10));
+        capacities("A_01", 10, "A_02", 30);
+        CoursePackageResponse response = service.generate(capped(request(group("a", 40, 4, "A"))));
+        assertEquals(10, response.getSectionUsage().get(0).getSections().get(0).getStudents());
+        assertEquals(30, response.getSectionUsage().get(0).getSections().get(1).getStudents());
+    }
+
+    @Test
+    public void typedCapReplacesTheStoredCapacity() {
+        data(row("A", 1, "01", "Mo", 9, 10));
+        capacities("A_01", 100);
+        CoursePackageRequest r = capped(request(group("a", 30, 3, "A")));
+        r.setSectionCaps(Collections.singletonMap("A", 10));
+        CoursePackageResponse response = service.generate(r);
+        assertEquals(2, response.getGroups().get(0).getUnplacedPackages());
+        assertEquals(Integer.valueOf(10), response.getSectionUsage().get(0).getCap());
+        assertEquals(Integer.valueOf(100), response.getSectionUsage().get(0).getSections().get(0).getCapacity());
+
+        capacities("A_01", 5);
+        r.setSectionCaps(Collections.singletonMap("A", 50));
+        assertEquals(0, service.generate(r).getGroups().get(0).getUnplacedPackages());
+    }
+
+    @Test
+    public void typedCapStaysHardBesideStoredCapacities() {
+        data(row("A", 1, "01", "Mo", 9, 10), row("A", 2, "02", "Tu", 9, 10),
+                row("B", 3, "01", "Mo", 9, 10), row("B", 4, "02", "Tu", 9, 10));
+        capacities("B_01", 100, "B_02", 5);
+        CoursePackageRequest r = capped(request(group("a", 20, 2, "A", "B")));
+        r.setSectionCaps(Collections.singletonMap("A", 10));
+        CoursePackageResponse response = service.generate(r);
+        assertEquals(0, response.getGroups().get(0).getUnplacedPackages());
+        for (CoursePackageResponse.SectionLoad s : response.getSectionUsage().get(0).getSections()) {
+            assertEquals(10, s.getStudents());
+        }
+    }
+
+    @Test
+    public void exceedingAStoredCapacityIsPreferredToExceedingATypedCap() {
+        // D yüzünden "q" yalnız A_02 alabilir; "p" A_02 + B_01 (sınır 1 kişi aşılır) ya da A_01 + B_02 (kapasite 9 aşılır)
+        data(row("A", 1, "01", "Mo", 9, 10), row("A", 2, "02", "Tu", 9, 10),
+                row("B", 3, "01", "Mo", 9, 10), row("B", 4, "02", "Tu", 9, 10), row("D", 5, "01", "Mo", 9, 10));
+        capacities("B_01", 100, "B_02", 1);
+        CoursePackageRequest r = capped(request(group("q", 10, 1, "A", "D"), group("p", 10, 1, "A", "B")));
+        r.setSectionCaps(Collections.singletonMap("A", 19));
+        for (CoursePackageResponse.Group g : service.generate(r).getGroups()) {
+            assertEquals(0, g.getUnplacedPackages());
+        }
+    }
+
+    @Test
+    public void automaticCountFollowsStoredCapacities() {
+        data(row("CMPE 101", 1, "01", "Mo", 9, 10), row("ENG 101", 2, "01", "Tu", 9, 10),
+                row("ENG 101", 3, "02", "We", 9, 10));
+        capacities("ENG 101_01", 25, "ENG 101_02", 26);
+        CoursePackageResponse.Group g = service
+                .generate(capped(merging(30, auto("a", 45, "CMPE 101", "ENG 101")))).getGroups().get(0);
+        assertEquals(2, g.getPackageCount());
+        assertTrue(g.getNotes().isEmpty());
+
+        g = service.generate(capped(merging(50, auto("a", 45, "CMPE 101", "ENG 101")))).getGroups().get(0);
+        assertEquals(2, g.getPackageCount());
+        assertEquals(Collections.singletonList("Paket sayısını ENG 101 belirledi: en uygun şube kapasitesi 25 "
+                + "olduğu için 45 öğrenci 2 pakete bölündü."), g.getNotes());
+    }
+
+    @Test
+    public void capacityThatCannotBeReachedDoesNotShrinkPackages() {
+        data(row("A", 1, "01", "Mo", 9, 10), row("B", 2, "01", "Tu", 9, 10), row("B", 3, "02", "We", 9, 10));
+        capacities("A_01", 10, "B_01", 23, "B_02", 22);
+        CoursePackageResponse response = service.generate(capped(merging(30, auto("a", 45, "A"))));
+        assertEquals(2, response.getGroups().get(0).getPackageCount());
+        assertTrue(response.getGroups().get(0).getNotes().isEmpty());
+        response = service.generate(capped(merging(30, auto("a", 45, "B"))));
+        assertEquals(2, response.getGroups().get(0).getPackageCount());
+        assertEquals(0, response.getGroups().get(0).getUnplacedPackages());
+    }
+
+    @Test
+    public void sharedPackageMustFitTheLargestSection() {
+        data(row("A", 1, "01", "Mo", 9, 10), row("A", 2, "02", "Tu", 9, 10));
+        capacities("A_01", 25, "A_02", 12);
+        CoursePackageRequest r = capped(merging(25, auto("a", 14, "A"), auto("b", 10, "A")));
+        assertNotNull(service.generate(r).getGroups().get(0).getPackages().get(0).getShared());
+
+        capacities("A_01", 20, "A_02", 12);
+        assertNull(service.generate(r).getGroups().get(0).getPackages().get(0).getShared());
     }
 }

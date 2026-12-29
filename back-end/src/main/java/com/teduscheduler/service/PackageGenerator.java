@@ -26,8 +26,15 @@ public final class PackageGenerator {
         public final String course;
         public final String code;
         private final int[] mask;
+        /** Kayıtlı şube kapasitesi; -1: yok. Aşılmamaya çalışılır, paket açıkta bırakmaz. */
+        private final int cap;
 
         public Section(String course, String code, int[] mask) {
+            this(course, code, mask, -1);
+        }
+
+        public Section(String course, String code, int[] mask, int cap) {
+            this.cap = cap;
             this.course = course;
             this.code = code;
             this.mask = mask.clone();
@@ -148,17 +155,17 @@ public final class PackageGenerator {
         final int id;
         final int[] mask;
         final int cap; // -1: kontenjan yok
+        final boolean hard; // elle girilen sınır: paket açıkta kalabilir
+        final double weight; // aşım bedelinin çarpanı
         final int students; // ortak pakette bu dersi alanlar; 0: paketin tamamı
 
-        Sec(Section src, int id, int cap) {
-            this(src, id, cap, src.mask, 0);
-        }
-
-        Sec(Section src, int id, int cap, int[] mask, int students) {
+        Sec(Section src, int id, int cap, boolean hard, double weight, int[] mask, int students) {
             this.src = src;
             this.id = id;
             this.mask = mask;
             this.cap = cap;
+            this.hard = hard;
+            this.weight = weight;
             this.students = students;
         }
 
@@ -279,6 +286,10 @@ public final class PackageGenerator {
             int c = a.course.compareTo(b.course);
             return c != 0 ? c : a.code.compareTo(b.code);
         });
+        // kesin sınır ile kayıtlı kapasite birlikteyse kesin sınırın aşımı çok daha pahalı olmalı
+        boolean stored = false;
+        for (Section s : sorted) stored |= s.cap >= 0 && (caps == null || caps.get(s.course) == null);
+        double hardWeight = stored && !options.mergeSmall ? 1e3 : 1;
         Map<String, List<Sec>> byCourse = new HashMap<>();
         for (int i = 0; i < sorted.size(); i++) {
             Section s = sorted.get(i);
@@ -288,7 +299,8 @@ public final class PackageGenerator {
                 list = new ArrayList<>();
                 byCourse.put(s.course, list);
             }
-            list.add(new Sec(s, i, cap == null ? -1 : cap));
+            list.add(cap == null ? new Sec(s, i, s.cap, false, 1, s.mask, 0)
+                    : new Sec(s, i, cap, true, hardWeight, s.mask, 0));
         }
 
         List<Work> works = new ArrayList<>();
@@ -297,7 +309,7 @@ public final class PackageGenerator {
         }
 
         List<Bin> bins = options.mergeSmall
-                ? merge(works, byCourse, caps, options.packageSize) : Collections.<Bin>emptyList();
+                ? merge(works, byCourse, largestCaps(byCourse), options.packageSize) : Collections.<Bin>emptyList();
         Part[] merged = new Part[works.size()];
         for (Bin bin : bins) {
             for (Part part : bin.parts) merged[part.work.gi] = part;
@@ -407,6 +419,23 @@ public final class PackageGenerator {
 
     // ---- küçük grupları ortak pakete toplama ----
 
+    /** Ders başına en büyük şube sınırı (ortak paket bir şubeye sığmalı); sınırsız şubesi olan ders yoktur. */
+    private static Map<String, Integer> largestCaps(Map<String, List<Sec>> byCourse) {
+        Map<String, Integer> result = new HashMap<>();
+        for (Map.Entry<String, List<Sec>> e : byCourse.entrySet()) {
+            int max = -1;
+            for (Sec s : e.getValue()) {
+                if (s.cap < 0) {
+                    max = -1;
+                    break;
+                }
+                max = Math.max(max, s.cap);
+            }
+            if (max >= 0) result.put(e.getKey(), max);
+        }
+        return result;
+    }
+
     /** Yalnız en az iki üyeli kutular döner; ilk üyenin istek sırasıyla, üyeler de istek sırasıyla. */
     private static List<Bin> merge(List<Work> works, Map<String, List<Sec>> byCourse, Map<String, Integer> caps,
                                    int packageSize) {
@@ -465,7 +494,7 @@ public final class PackageGenerator {
             if (part.work.out.limit != w.out.limit) return false;
         }
         for (String course : w.group.courses) {
-            Integer cap = caps == null ? null : caps.get(course);
+            Integer cap = caps.get(course);
             if (cap == null) continue;
             int takers = takers(bin.parts, course);
             if (takers > 0 && takers + w.group.students > cap) return false;
@@ -496,13 +525,13 @@ public final class PackageGenerator {
         int guests = bin.total - host.size;
         int last = Math.min(g.students / g.packages, packageSize - guests);
         for (String course : g.courses) {
-            Integer cap = caps == null ? null : caps.get(course);
+            Integer cap = caps.get(course);
             if (cap == null) continue;
             int guestTakers = takers(bin.parts, course) - host.size;
             if (guestTakers > 0) last = Math.min(last, cap - guestTakers);
         }
-        host.size = last;
-        bin.total = guests + last;
+        host.size = Math.max(1, last);
+        bin.total = guests + host.size;
     }
 
     /**
@@ -530,7 +559,7 @@ public final class PackageGenerator {
                 for (int w = 0; w < sets.size(); w++) {
                     if (sets.get(w).contains(course)) System.arraycopy(s.mask, 0, mask, DAYS * w, DAYS);
                 }
-                list.add(new Sec(s.src, s.id, s.cap, mask, students));
+                list.add(new Sec(s.src, s.id, s.cap, s.hard, s.weight, mask, students));
             }
             domains[i++] = new Domain(list);
         }
@@ -594,7 +623,7 @@ public final class PackageGenerator {
                 if (p.pick == null) continue;
                 int gain = 0;
                 for (Sec s : p.pick) {
-                    int over = s.cap < 0 ? 0 : Math.max(0, st.load[s.id] - s.cap);
+                    int over = s.hard ? Math.max(0, st.load[s.id] - s.cap) : 0;
                     gain += Math.min(over, p.size);
                 }
                 if (gain > worstGain) {
@@ -632,7 +661,7 @@ public final class PackageGenerator {
                 for (Domain d : p.work.domains) {
                     boolean isFull = true;
                     for (Sec s : d.all) {
-                        if (s.cap < 0 || st.load[s.id] + p.size <= s.cap) {
+                        if (!s.hard || st.load[s.id] + p.size <= s.cap) {
                             isFull = false;
                             break;
                         }
@@ -755,7 +784,7 @@ public final class PackageGenerator {
         if (s.cap >= 0) {
             int before = Math.max(0, load - s.cap);
             int after = Math.max(0, load + size - s.cap);
-            if (after > before) cost += CAP_BASE + CAP_PER_STUDENT * (after - before);
+            if (after > before) cost += s.weight * (CAP_BASE + CAP_PER_STUDENT * (after - before));
         }
         return cost;
     }
@@ -887,7 +916,7 @@ public final class PackageGenerator {
                 Sec best = null;
                 double bestCost = 0;
                 for (Sec s : group) {
-                    if (hard && s.cap >= 0 && st.load[s.id] + size > s.cap) continue;
+                    if (hard && s.hard && st.load[s.id] + size > s.cap) continue;
                     double c = sectionCost(s, st.load[s.id], s.count(size), st.ref);
                     if (best == null || c < bestCost - EPS) {
                         best = s;

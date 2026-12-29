@@ -6,8 +6,10 @@ import com.teduscheduler.dto.CoursePackageCourseDto;
 import com.teduscheduler.dto.CoursePackageRequest;
 import com.teduscheduler.dto.CoursePackageResponse;
 import com.teduscheduler.dto.CoursePackageTimeWindow;
+import com.teduscheduler.model.SectionCapacity;
 import com.teduscheduler.model.Semester;
 import com.teduscheduler.repository.CourseRepository;
+import com.teduscheduler.repository.SectionCapacityRepository;
 import com.teduscheduler.repository.SemesterRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -40,6 +42,7 @@ public class CoursePackageService {
         String sectionCode;
         int id;
         boolean outsideWindow;
+        Integer capacity; // yalnız kapasiteler kullanılırken dolu
         final int[] mask = new int[PackageGenerator.DAYS];
         final SortedSet<String> rooms = new TreeSet<>();
         final SortedSet<String> instructors = new TreeSet<>();
@@ -50,6 +53,9 @@ public class CoursePackageService {
 
     @Autowired
     private SemesterRepository semesterRepository;
+
+    @Autowired
+    private SectionCapacityRepository capacityRepository;
 
     public List<CoursePackageCourseDto> listCourses(String semester) {
         int semesterId = requireSemester(semester).getId();
@@ -102,6 +108,8 @@ public class CoursePackageService {
         addNames(semesterId, codeList, data);
         CoursePackageTimeWindow window = request.getTimeWindow();
         if (window != null) markOutside(window, data.values());
+        boolean useCapacities = Boolean.TRUE.equals(request.getUseCapacities());
+        if (useCapacities) addCapacities(semesterId, data.values());
 
         List<PackageGenerator.Section> input = new ArrayList<>();
         Map<PackageGenerator.Section, SectionData> dataOf = new HashMap<>();
@@ -110,7 +118,8 @@ public class CoursePackageService {
             boolean anyInside = outsideCount(list) < list.size();
             for (SectionData s : list) {
                 if (anyInside && s.outsideWindow) continue;
-                PackageGenerator.Section section = new PackageGenerator.Section(s.courseCode, s.sectionCode, s.mask);
+                PackageGenerator.Section section = new PackageGenerator.Section(s.courseCode, s.sectionCode, s.mask,
+                        s.capacity == null ? -1 : s.capacity);
                 input.add(section);
                 dataOf.put(section, s);
             }
@@ -119,6 +128,13 @@ public class CoursePackageService {
         int packageSize = merge ? request.getPackageSize() : 0;
         Map<String, Integer> usable = new HashMap<>();
         for (PackageGenerator.Section section : input) usable.merge(section.course, 1, Integer::sum);
+        // ders → kullanılabilir şubelerin geçerli sınırı (null: sınırsız)
+        Map<String, List<Integer>> effective = new HashMap<>();
+        for (PackageGenerator.Section section : input) {
+            Integer typed = caps.get(section.course);
+            effective.computeIfAbsent(section.course, x -> new ArrayList<>())
+                    .add(typed != null ? typed : dataOf.get(section).capacity);
+        }
         List<PackageGenerator.Group> groups = new ArrayList<>();
         List<String> countNotes = new ArrayList<>();
         int totalPackages = 0;
@@ -131,6 +147,14 @@ public class CoursePackageService {
                 int each = packageSize;
                 String decider = null;
                 for (String code : g.getCourseCodes()) {
+                    if (useCapacities) {
+                        int size = fittingSize(effective.get(code), n, packageSize);
+                        if (size < each) {
+                            each = size;
+                            decider = code;
+                        }
+                        continue;
+                    }
                     Integer cap = caps.get(code);
                     if (cap != null && cap < each && parts(n, cap) <= usable.get(code)) {
                         each = cap;
@@ -140,8 +164,10 @@ public class CoursePackageService {
                 int k = parts(n, each);
                 check(k <= 100, name(g) + ": 100'den çok paket çıkıyor.");
                 if (k > parts(n, packageSize)) {
-                    note = "Paket sayısını " + decider + " belirledi: şube başına en çok " + each
-                            + " öğrenci olduğu için " + n + " öğrenci " + k + " pakete bölündü.";
+                    note = "Paket sayısını " + decider + " belirledi: "
+                            + (caps.get(decider) != null ? "şube başına en çok " + each + " öğrenci"
+                            : "en uygun şube kapasitesi " + each)
+                            + " olduğu için " + n + " öğrenci " + k + " pakete bölündü.";
                 }
                 group = new PackageGenerator.Group(g.getKey(), g.getCourseCodes(), n, k, each);
             } else {
@@ -160,6 +186,7 @@ public class CoursePackageService {
         response.setSemesterName(semester.getSemesterName());
         response.setMaxConsecutiveHours(reqL);
         response.setTimeWindow(window);
+        response.setUseCapacities(useCapacities);
         if (merge) {
             response.setMergeSmall(true);
             response.setPackageSize(packageSize);
@@ -455,6 +482,7 @@ public class CoursePackageService {
             sl.setPackages(l == null ? 0 : l[0]);
             sl.setStudents(l == null ? 0 : l[1]);
             sl.setOutsideWindow(s.outsideWindow);
+            sl.setCapacity(s.capacity);
             total += sl.getStudents();
             usage.getSections().add(sl);
         }
@@ -526,6 +554,21 @@ public class CoursePackageService {
         return (students + size - 1) / size;
     }
 
+    /** n öğrencinin paketlere bölünüp şubelere sığabildiği en büyük paket boyu; yoksa size (ders paketi küçültmez). */
+    private static int fittingSize(List<Integer> caps, int students, int size) {
+        SortedSet<Integer> candidates = new TreeSet<>(Collections.reverseOrder());
+        candidates.add(size);
+        for (Integer cap : caps) {
+            if (cap != null && cap <= size) candidates.add(cap);
+        }
+        for (int z : candidates) {
+            long slots = 0;
+            for (Integer cap : caps) slots += cap == null ? students : cap / z;
+            if (slots >= parts(students, z)) return z;
+        }
+        return size;
+    }
+
     private static void addCapText(CoursePackageResponse.Group group, CoursePackageRequest.Group asked,
                                    PackageGenerator.GroupResult r, Map<String, List<SectionData>> courses,
                                    Map<PackageGenerator.Section, SectionData> dataOf,
@@ -564,6 +607,14 @@ public class CoursePackageService {
         Semester semester = semesterRepository.findSemesterByYearAndCode(yearAndCode[0], yearAndCode[1]);
         if (semester == null) throw new NotFoundException("Dönem bulunamadı.");
         return semester;
+    }
+
+    private void addCapacities(int semesterId, Collection<SectionData> sections) {
+        Map<String, Integer> stored = new HashMap<>();
+        for (SectionCapacity c : capacityRepository.findBySemesterId(semesterId)) {
+            stored.put(c.getSectionCode(), c.getCapacity());
+        }
+        for (SectionData s : sections) s.capacity = stored.get(SectionCapacityParser.normalize(s.sectionCode));
     }
 
     /** Satır: ders kodu, ders adı, şube id, şube kodu, gün, başlangıç, bitiş (dahil). */
