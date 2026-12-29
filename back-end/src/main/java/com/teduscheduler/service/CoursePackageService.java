@@ -553,7 +553,7 @@ public class CoursePackageService {
     // ---- veri ----
 
     /** "yıl-kod" ilk "-" işaretinden bölünür. */
-    private static String[] parseSemester(String value) {
+    static String[] parseSemester(String value) {
         int dash = value == null ? -1 : value.indexOf('-');
         check(dash > 0 && dash < value.length() - 1, "Dönem seçilmedi.");
         return new String[]{value.substring(0, dash), value.substring(dash + 1)};
