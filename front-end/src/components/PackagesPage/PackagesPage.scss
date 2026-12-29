@@ -380,6 +380,7 @@
     .filters .filter-search,
     .number-field.wide,
     .term-select { min-width: 0; width: 100%; }
+    .number-field.wide { flex: none; max-width: none; }
     .plan-picker { flex: none; width: 100%; }
     .course-adder { width: 100%; }
     .number-field { width: 130px; }
