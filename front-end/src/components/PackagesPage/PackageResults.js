@@ -95,7 +95,7 @@ const SharedList = ({ list }) => (
 // runId her başarılı üretimde artar: başlığa kaydırılır ve süzgeçler sıfırlanır.
 const PackageResults = ({
     result, runId, semester, stale, generating, onRegenerate, onExport, exporting, exportError, caps, onCapChange,
-    appliedCount, onApply, onUndo, inputs, signature, record, onSaved,
+    appliedCount, onApply, onUndo, inputs, signature, record, savedNames, onSaved,
 }) => {
     const [tab, setTab] = useState(0)
     const [filter, setFilter] = useState("all")
@@ -239,7 +239,7 @@ const PackageResults = ({
             )}
             {saveFor && (
                 <SaveDialog result={result} inputs={inputs} signature={signature} record={record}
-                            only={saveFor.only} onClose={() => setSaveFor(null)} onSaved={saved}/>
+                            only={saveFor.only} names={savedNames} onClose={() => setSaveFor(null)} onSaved={saved}/>
             )}
         </Paper>
     )

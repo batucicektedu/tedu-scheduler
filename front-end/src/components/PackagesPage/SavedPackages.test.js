@@ -135,7 +135,7 @@ test("kaydetme: 409 iletisi alanı odakta bırakır, seçilen paket kaydedilir",
     expect(screen.getByRole("checkbox", { name: "Paket 2 · 15 öğrenci" })).toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Paket 1 · 15 öğrenci" })).not.toBeChecked()
     const name = screen.getByLabelText("Kayıt adı")
-    expect(name.value).toMatch(/^CMPE 1\. yarıyıl · \d{2}\.\d{2}\.\d{4}$/)
+    expect(name.value).toMatch(/^CMPE 1\. yarıyıl Paket 2 · \d{2}\.\d{2}\.\d{4}$/)
 
     fireEvent.click(screen.getByRole("button", { name: "Kaydet" }))
     expect(await screen.findByText(message)).toBeInTheDocument()

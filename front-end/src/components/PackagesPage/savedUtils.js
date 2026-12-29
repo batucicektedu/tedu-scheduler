@@ -79,9 +79,23 @@ export const defaultName = (result, date) => {
     if (codes.length > 2) who += ` +${codes.length - 2}`
     const [term] = Array.from(terms)
     if (codes.length === 1 && terms.size === 1 && term) who += ` ${term}. yarıyıl`
+    // Tek paket seçildiyse hangisi olduğu da yazılır.
+    if (result.partial && result.groups.length === 1 && result.groups[0].packages.length === 1) {
+        who += ` Paket ${result.groups[0].packages[0].no}`
+    }
     const day = `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()}`
     // Sunucu en çok 120 karakter kabul eder.
     return [who.slice(0, 100), day].filter(Boolean).join(" · ")
+}
+
+const lower = (text) => text.toLocaleLowerCase("tr")
+
+// Alınmış adın sonuna sıra ekler: "Ad", "Ad (2)", "Ad (3)".
+export const freeName = (name, taken) => {
+    const used = new Set((taken || []).map(lower))
+    let free = name
+    for (let n = 2; used.has(lower(free)); n++) free = `${name} (${n})`
+    return free
 }
 
 export const buildPayload = (inputs, signature, result) =>

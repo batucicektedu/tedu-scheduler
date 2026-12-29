@@ -12,8 +12,8 @@ import {
     scrollToElement,
 } from "./packagesUtils";
 
-const EMPTY_TEXT = "Bu paket için kurallara uyan bir değişim bulunamadı. Üst üste ders sınırını ya da ders "
-    + "saatlerini genişletmek seçenek açabilir."
+const EMPTY_TEXT = "Bu paket için kurallara uyan bir değişim bulunamadı. Üst üste ders ve boşluk "
+    + "sınırlarını ya da ders saatlerini genişletmek seçenek açabilir."
 
 const NO_SWAP_TEXT = "Başka bir paketle kurallara uyan karşılıklı değişim çıkmadı; aşağıdakiler yalnız bu paketi değiştirir."
 

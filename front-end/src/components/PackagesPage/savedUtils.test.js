@@ -1,5 +1,5 @@
 import {
-    accusative, changedText, defaultName, linkedKeys, payloadProblem, pickPackages, toggleSelection,
+    accusative, changedText, defaultName, freeName, linkedKeys, payloadProblem, pickPackages, toggleSelection,
 } from "./savedUtils";
 import { parseStorage } from "./packagesUtils";
 
@@ -51,6 +51,9 @@ test("önerilen ad, tarih ve ek", () => {
     expect(defaultName({ groups: [group("cmpe", [])] }, date)).toBe("CMPE 1. yarıyıl · 29.12.2026")
     const many = { groups: ["cmpe", "seng", "a", "b", "c"].map(k => group(k, [])) }
     expect(defaultName(many, date)).toBe("CMPE, SENG +3 · 29.12.2026")
+    const one = { partial: true, groups: [group("cmpe", [pack(3, 20, [])])] }
+    expect(defaultName(one, date)).toBe("CMPE 1. yarıyıl Paket 3 · 29.12.2026")
+    expect([freeName("Ad", []), freeName("IĞDIR", ["ığdır", "Iğdır (2)"])]).toEqual(["Ad", "IĞDIR (3)"])
     expect(changedText("2026-12-29T14:05:09")).toBe("29.12.2026 14:05")
     expect(changedText(undefined)).toBe("")
     expect([1, 2, 3, 6, 9, 10, 20, 40, 100].map(accusative))

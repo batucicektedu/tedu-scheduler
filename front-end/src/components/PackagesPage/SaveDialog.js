@@ -7,19 +7,23 @@ import { Alert } from "@material-ui/lab";
 import { SavedPackagesService } from "../../service";
 import { summaryCounts } from "./packagesUtils";
 import {
-    buildPayload, defaultName, linkedKeys, packageKey, pickPackages, savedErrorText, selectedCount, toggleSelection,
+    buildPayload, defaultName, freeName, linkedKeys, packageKey, pickPackages, savedErrorText, selectedCount, toggleSelection,
 } from "./savedUtils";
 
 // Açıkken bağlıdır. only: karttan açıldıysa o paketin anahtarı.
+// names: kayıtlı adlar; önerilen ad bunlardan biri olmaz.
 // onSaved(kayıt, { full }): full, ekrandaki paketlerin hepsi kaydedildiyse.
-const SaveDialog = ({ result, inputs, signature, record, only, onClose, onSaved }) => {
+const SaveDialog = ({ result, inputs, signature, record, only, names, onClose, onSaved }) => {
     const theme = useTheme()
     const phone = useMediaQuery(theme.breakpoints.down("xs"))
     // Karttan açıldığında kaydın üzerine tek paket yazılmasın diye "Yeni kayıt" seçili gelir.
     const [target, setTarget] = useState(record && !only ? "update" : "new")
     const [scope, setScope] = useState(only ? "some" : "all")
     const [selected, setSelected] = useState(() => new Set(only ? linkedKeys(result, only) : []))
-    const fresh = useMemo(() => defaultName(result, new Date()), [result])
+    const fresh = useMemo(() => {
+        const some = scope === "some" && selected.size > 0
+        return freeName(defaultName(some ? pickPackages(result, Array.from(selected)) : result, new Date()), names)
+    }, [result, scope, selected, names])
     const [typed, setTyped] = useState(null)      // null: öneri gösterilir
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState("")

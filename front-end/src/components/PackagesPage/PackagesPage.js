@@ -367,6 +367,7 @@ const PackagesPage = () => {
     }
     const savedList = useSavedPackages({ unsaved: () => !!run.result && run.result !== run.savedResult, onOpen: openRecord })
     const reloadSaved = savedList.reload
+    const savedNames = useMemo(() => savedList.records.map(r => r.name), [savedList.records])
     // Yalnız bir kısmı kaydedildiyse ekrandaki sonuç kaydedilmemiş sayılır.
     const handleSaved = useCallback((summary, { full }) => {
         reloadSaved()
@@ -421,6 +422,7 @@ const PackagesPage = () => {
                                     semester={run.semester} appliedCount={run.history.length}
                                     onApply={applySuggestion} onUndo={undoSuggestion}
                                     inputs={run.inputs} signature={run.signature} record={run.record}
+                                    savedNames={savedNames}
                                     onSaved={handleSaved}/>
                 )}
             </div>
