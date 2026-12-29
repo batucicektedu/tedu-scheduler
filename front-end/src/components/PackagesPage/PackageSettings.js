@@ -176,7 +176,7 @@ const PackageSettings = ({
                         ))}
                     </Select>
                 </FormControl>
-                <TextField label="Üst üste en fazla" type="number" size="small" variant="outlined" value={limit}
+                <TextField id="packages-limit" label="Üst üste en fazla" type="number" size="small" variant="outlined" value={limit}
                            className="number-field wide" onChange={e => onLimit(e.target.value)} error={badLimit}
                            inputProps={{ min: 1, max: 12 }}
                            InputProps={{ endAdornment: <InputAdornment position="end">ders saati</InputAdornment> }}

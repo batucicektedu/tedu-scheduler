@@ -121,6 +121,22 @@
 
   .result-alert { margin: 8px 0; }
 
+  .save-button { margin-left: 8px; }
+  .package-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .record-chip { max-width: 100%; }
+  .save-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+  .save-group {
+    min-width: 0;
+    margin: 8px 0;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+    legend { font-weight: 600; font-size: 0.875rem; }
+  }
+  .saved-body { flex-direction: column; gap: 12px; min-width: 0; }
+  .saved-name { overflow-wrap: anywhere; }
+  .saved-actions, .rename-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
   .capacity-block { min-width: 0; margin-bottom: 16px; }
   .capacity-row {
     display: flex;
@@ -378,6 +394,14 @@
     .week-grid { font-size: 9px; }
     .usage-table .MuiTableCell-root { padding: 6px 4px; }
     .usage-chips { min-width: 120px; }
+    // Dar ekranda kayıt satırları alt alta yazılır.
+    .saved-table {
+      thead { display: none; }
+      tbody, tr, td { display: block; }
+      tr { border-bottom: 1px solid #e0e0e0; padding: 8px 0; }
+      td { border: 0; padding: 2px 0; text-align: left; }
+      td[data-label]::before { content: attr(data-label) ": "; color: #616161; }
+    }
     .cap-field { width: 90px; }
     .cap-field.has-capacity {
       width: 112px;

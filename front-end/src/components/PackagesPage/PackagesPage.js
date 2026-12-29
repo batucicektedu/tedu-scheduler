@@ -5,6 +5,8 @@ import PageNav from "../PageNav/PageNav";
 import PackageSettings from "./PackageSettings";
 import PackageGroups from "./PackageGroups";
 import PackageResults from "./PackageResults";
+import SavedPackages from "./SavedPackages";
+import useSavedPackages from "./useSavedPackages";
 import {
     applyScenario, buildRequest, capsText, DEFAULT_GROUP_SIZE, DEFAULT_LIMIT, DEFAULT_WINDOW, defaultTerm, errorText, groupLabel, inputSignature, inRange,
     isBadCap, isBadLimit, MAX_GAP, MAX_IDLE, newRow, offeredMap, parseStorage, realSemesters, rowCourses, rowKey, rowProblems, scrollToElement, semesterKey,
@@ -77,6 +79,10 @@ const useCapacityStatus = (semester) => {
     return [current, reload]
 }
 
+const NO_RUN = {
+    result: null, signature: "", semester: null, history: EMPTY, inputs: null, record: null, savedResult: null,
+}
+
 const readBlobText = (blob) => new Promise(resolve => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result || ""))
@@ -124,8 +130,9 @@ const PackagesPage = () => {
     const capacitiesOn = useCapacities && !!capacity.data && capacity.data.count > 0
     const capacityStamp = capacitiesOn ? capacity.data.updatedAt : undefined
 
-    // semester: sonucun üretildiği dönem; history: uygulanan önerilerden önceki sonuçlar.
-    const [run, setRun] = useState({ result: null, signature: "", id: 0, semester: null, history: EMPTY })
+    // semester ve inputs: sonucun üretildiği dönem ve girdiler; history: uygulanan önerilerden önceki sonuçlar;
+    // record: sonucun geldiği kayıt; savedResult: en son kaydedilen ya da açılan sonuç.
+    const [run, setRun] = useState({ ...NO_RUN, id: 0 })
     const [generating, setGenerating] = useState(false)
     const [error, setError] = useState("")
     const [tried, setTried] = useState(false)
@@ -155,14 +162,15 @@ const PackagesPage = () => {
         setRowsRestored(true)
     }, [plansStatus, plans, saved, rowsRestored])
 
+    // Saklanan ve kayda yazılan girdiler.
+    const inputs = useMemo(() => ({
+        semesterKey: selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities,
+        maxGap, maxIdle,
+    }), [selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities, maxGap, maxIdle])
     useEffect(() => {
         if (selectedKey === null || !rowsRestored) return
-        writeStorage({
-            semesterKey: selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities,
-            maxGap, maxIdle,
-        })
-    }, [selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities, maxGap, maxIdle,
-        rowsRestored])
+        writeStorage(inputs)
+    }, [inputs, selectedKey, rowsRestored])
 
     // Satırlardaki müfredatların ayrıntısı; her biri bir kez istenir.
     useEffect(() => {
@@ -211,7 +219,7 @@ const PackagesPage = () => {
             Object.keys(current).forEach(code => { if (!isBadCap(current[code])) next[code] = current[code] })
             return next
         })
-        setRun(r => ({ result: null, signature: "", id: r.id, semester: null, history: EMPTY }))
+        setRun(r => ({ ...NO_RUN, id: r.id }))
         setError("")
         setExportError("")
     }, [])
@@ -275,6 +283,7 @@ const PackagesPage = () => {
         const mine = ++generateReq.current
         const sentSignature = signature
         const sentSemester = request.semester
+        const sentInputs = inputs
         setGenerating(true)
         setError("")
         CoursePackageService.generatePackages(request)
@@ -288,7 +297,8 @@ const PackagesPage = () => {
                 }
                 setExportError("")
                 setRun(prev => ({
-                    result: r.data, signature: sentSignature, id: prev.id + 1, semester: sentSemester, history: EMPTY,
+                    ...NO_RUN, result: r.data, signature: sentSignature, id: prev.id + 1, semester: sentSemester,
+                    inputs: sentInputs,
                 }))
             })
             .catch(err => {
@@ -329,6 +339,50 @@ const PackagesPage = () => {
             .finally(() => { if (alive.current) setExporting(false) })
     }, [result])
 
+    const openRecord = (record) => {
+        const { payload } = record
+        const restored = parseStorage(JSON.stringify(payload.inputs))
+        if (!restored) return
+        const known = new Set(plans.map(p => p.id))
+        generateReq.current++
+        busy.current = false
+        setGenerating(false)
+        if (semesters.some(s => semesterKey(s) === restored.semesterKey)) setSelectedKey(restored.semesterKey)
+        setLimit(restored.limit)
+        setGroupSize(restored.groupSize)
+        setRows(plansStatus === "ok" ? restored.rows.filter(r => known.has(r.planId)) : restored.rows)
+        setCaps(restored.caps)
+        setTimeWindow(restored.timeWindow)
+        setMergeSmall(restored.mergeSmall)
+        setUseCapacities(restored.useCapacities)
+        setMaxGap(restored.maxGap)
+        setMaxIdle(restored.maxIdle)
+        setTried(false)
+        setError("")
+        setExportError("")
+        setRun(prev => ({
+            result: payload.result, signature: payload.signature, id: prev.id + 1, semester: restored.semesterKey,
+            history: EMPTY, inputs: payload.inputs, record: { id: record.id, name: record.name },
+            savedResult: payload.result,
+        }))
+    }
+    const savedList = useSavedPackages({ unsaved: () => !!run.result && run.result !== run.savedResult, onOpen: openRecord })
+    const reloadSaved = savedList.reload
+    // Yalnız bir kısmı kaydedildiyse ekrandaki sonuç kaydedilmemiş sayılır.
+    const handleSaved = useCallback((summary, { full }) => {
+        reloadSaved()
+        if (full) {
+            setRun(r => ({ ...r, record: { id: summary.id, name: summary.name }, savedResult: r.result }))
+        }
+    }, [reloadSaved])
+    const handleRenamed = (id, name) => setRun(r => (
+        r.record && r.record.id === id ? { ...r, record: { id, name } } : r))
+    const handleDeleted = (id) => setRun(r => (
+        r.record && r.record.id === id ? { ...r, record: null, savedResult: null } : r))
+
+    // Girdiler henüz yüklenirken "Ayarlar değişti" denmez.
+    const settling = (prepared.loading && !prepared.failed) || capacity.status === "loading"
+
     const semester = semesters.find(s => semesterKey(s) === selectedKey)
 
     return (
@@ -338,6 +392,9 @@ const PackagesPage = () => {
                     <Typography variant="h4" component="h1">Ders Paketleri</Typography>
                     <PageNav/>
                 </div>
+
+                <SavedPackages saved={savedList} openDisabled={semesterStatus !== "ok" || !rowsRestored}
+                               onRenamed={handleRenamed} onDeleted={handleDeleted}/>
 
                 <PackageSettings status={semesterStatus} onRetry={retrySemesters} semesters={semesters}
                                  selectedKey={selectedKey} onSemester={changeSemester}
@@ -361,12 +418,14 @@ const PackagesPage = () => {
                                capacities={capacitiesOn}/>
 
                 {result && (
-                    <PackageResults result={result} runId={run.id} stale={signature !== run.signature}
+                    <PackageResults result={result} runId={run.id} stale={!settling && signature !== run.signature}
                                     generating={generating} onRegenerate={handleGenerate}
                                     onExport={handleExport} exporting={exporting} exportError={exportError}
                                     caps={caps} onCapChange={changeCap}
                                     semester={run.semester} appliedCount={run.history.length}
-                                    onApply={applySuggestion} onUndo={undoSuggestion}/>
+                                    onApply={applySuggestion} onUndo={undoSuggestion}
+                                    inputs={run.inputs} signature={run.signature} record={run.record}
+                                    onSaved={handleSaved}/>
                 )}
             </div>
         </div>

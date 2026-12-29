@@ -3,27 +3,34 @@ import { Button, Chip, Paper, Typography } from "@material-ui/core";
 import { Warning } from "@material-ui/icons";
 import WeekGrid from "./WeekGrid";
 import { hoursText, longRunText, membersText, overLimit } from "./packagesUtils";
+import { accusative, packageKey } from "./savedUtils";
 
 const LimitChip = ({ value, limit }) => (overLimit(value, limit)
     ? <> <Chip component="span" size="small" className="chip-warning" label={`sınır ${limit}`}/></>
     : null)
 
 const PackageCard = ({
-    pkg, groupKey, programme, range, colors, timeWindow, onSuggest, suggestBlocked, maxGap, maxIdle,
+    pkg, groupKey, programme, range, colors, timeWindow, onSuggest, suggestBlocked, maxGap, maxIdle, onSave,
 }) => (
     <Paper variant="outlined" className="package-card">
         <div className="package-head">
             <Typography variant="subtitle1" component="h4" className="package-title">
                 {`Paket ${pkg.no} · ${pkg.studentCount} öğrenci`}
             </Typography>
-            {/* Devre dışı düğme ipucu göstermez; title sarmalayıcıda. */}
-            <span title={suggestBlocked || undefined}>
-                <Button variant="outlined" color="primary" size="small" disabled={!!suggestBlocked}
-                        aria-label={`Alternatif öner: ${programme}, paket ${pkg.no}`}
-                        onClick={() => onSuggest({ groupKey, packageNo: pkg.no, label: programme })}>
-                    Alternatif öner
+            <div className="package-actions">
+                <Button size="small" aria-label={`Paket ${accusative(pkg.no)} kaydet`}
+                        onClick={() => onSave(packageKey(groupKey, pkg.no))}>
+                    Kaydet
                 </Button>
-            </span>
+                {/* Devre dışı düğme ipucu göstermez; title sarmalayıcıda. */}
+                <span title={suggestBlocked || undefined}>
+                    <Button variant="outlined" color="primary" size="small" disabled={!!suggestBlocked}
+                            aria-label={`Alternatif öner: ${programme}, paket ${pkg.no}`}
+                            onClick={() => onSuggest({ groupKey, packageNo: pkg.no, label: programme })}>
+                        Alternatif öner
+                    </Button>
+                </span>
+            </div>
         </div>
         {pkg.shared && (
             <Typography variant="body2" className="shared-line">

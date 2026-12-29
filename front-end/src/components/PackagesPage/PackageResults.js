@@ -1,19 +1,20 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Accordion, AccordionDetails, AccordionSummary, Button, Chip, CircularProgress, FormControl,
-    FormControlLabel, InputLabel, MenuItem, Paper, Select, Switch, Tab, Tabs, Typography,
+    FormControlLabel, InputLabel, MenuItem, Paper, Select, Snackbar, Switch, Tab, Tabs, Typography,
 } from "@material-ui/core";
 import { Alert } from "@material-ui/lab";
-import { ExpandMore, GetApp } from "@material-ui/icons";
+import { ExpandMore, GetApp, Save } from "@material-ui/icons";
 import PackageCard from "./PackageCard";
 import AlternativesDialog from "./AlternativesDialog";
+import SaveDialog from "./SaveDialog";
 import SectionUsageTable from "./SectionUsageTable";
 import {
     cardMinWidth, courseColors, gridRange, isFailed, membersText, overCapacity, overGaps, prefersReducedMotion, sharedPackages,
     summaryCounts,
 } from "./packagesUtils";
 
-const GroupBody = ({ group, overflow, gaps, timeWindow, maxGap, maxIdle, onSuggest, suggestBlocked }) => {
+const GroupBody = ({ group, overflow, gaps, timeWindow, maxGap, maxIdle, onSuggest, suggestBlocked, onSave }) => {
     const range = useMemo(() => gridRange(group.packages), [group])
     const colors = useMemo(() => courseColors(group.packages), [group])
     const messages = [...(group.messages || []), overflow, gaps].filter(Boolean)
@@ -33,7 +34,8 @@ const GroupBody = ({ group, overflow, gaps, timeWindow, maxGap, maxIdle, onSugge
                 {group.packages.map(p => (
                     <PackageCard key={p.no} pkg={p} groupKey={group.key} programme={group.label} range={range}
                                  colors={colors} timeWindow={timeWindow} onSuggest={onSuggest}
-                                 suggestBlocked={suggestBlocked} maxGap={maxGap} maxIdle={maxIdle}/>
+                                 suggestBlocked={suggestBlocked} maxGap={maxGap} maxIdle={maxIdle}
+                                 onSave={onSave}/>
                 ))}
             </div>
         </div>
@@ -41,7 +43,7 @@ const GroupBody = ({ group, overflow, gaps, timeWindow, maxGap, maxIdle, onSugge
 }
 
 const GroupAccordion = memo(({
-    group, overflow, gaps, expanded, onToggle, timeWindow, maxGap, maxIdle, onSuggest, suggestBlocked,
+    group, overflow, gaps, expanded, onToggle, timeWindow, maxGap, maxIdle, onSuggest, suggestBlocked, onSave,
 }) => (
     <Accordion variant="outlined" expanded={expanded} TransitionProps={{ unmountOnExit: true }}
                onChange={(e, open) => onToggle(group.key, open)}>
@@ -61,7 +63,8 @@ const GroupAccordion = memo(({
         </AccordionSummary>
         <AccordionDetails>
             <GroupBody group={group} overflow={overflow} gaps={gaps} timeWindow={timeWindow} maxGap={maxGap}
-                       maxIdle={maxIdle} onSuggest={onSuggest} suggestBlocked={suggestBlocked}/>
+                       maxIdle={maxIdle} onSuggest={onSuggest} suggestBlocked={suggestBlocked}
+                       onSave={onSave}/>
         </AccordionDetails>
     </Accordion>
 ))
@@ -90,13 +93,15 @@ const SharedList = ({ list }) => (
 // runId her başarılı üretimde artar: başlığa kaydırılır ve süzgeçler sıfırlanır.
 const PackageResults = ({
     result, runId, semester, stale, generating, onRegenerate, onExport, exporting, exportError, caps, onCapChange,
-    appliedCount, onApply, onUndo,
+    appliedCount, onApply, onUndo, inputs, signature, record, onSaved,
 }) => {
     const [tab, setTab] = useState(0)
     const [filter, setFilter] = useState("all")
     const [onlyWarnings, setOnlyWarnings] = useState(false)
     const [open, setOpen] = useState({})
     const [suggestFor, setSuggestFor] = useState(null)
+    const [saveFor, setSaveFor] = useState(null)     // { only } ; only: karttaki paketin anahtarı
+    const [notice, setNotice] = useState("")
     const headingRef = useRef(null)
 
     useEffect(() => {
@@ -104,6 +109,8 @@ const PackageResults = ({
         setOnlyWarnings(false)
         setOpen({})
         setSuggestFor(null)
+        setSaveFor(null)
+        setNotice("")
         const el = headingRef.current
         if (!el) return
         if (el.scrollIntoView) el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" })
@@ -131,6 +138,12 @@ const PackageResults = ({
         setSuggestFor(null)
         onApply(scenario)
     }, [onApply])
+    const saveCard = useCallback((only) => setSaveFor({ only }), [])
+    const saved = (summary, info) => {
+        setSaveFor(null)
+        setNotice(`“${summary.name}” kaydedildi.`)
+        onSaved(summary, info)
+    }
     const undo = () => {
         // Son adım geri alınınca uyarı kalkar; odak kaybolmasın.
         if (appliedCount === 1 && headingRef.current) headingRef.current.focus({ preventScroll: true })
@@ -145,6 +158,7 @@ const PackageResults = ({
                 Paketler
             </Typography>
             <div className="summary-chips">
+                {record && <Chip variant="outlined" className="record-chip" label={`Kayıttan: ${record.name}`}/>}
                 <Chip label={`${sum.packages} paket`}/>
                 <Chip label={`${sum.students} öğrenci`}/>
                 {sum.shared > 0 && <Chip label={`${sum.shared} ortak paket`}/>}
@@ -170,6 +184,16 @@ const PackageResults = ({
                     startIcon={exporting ? <CircularProgress size={16}/> : <GetApp/>}>
                 Excel'e aktar
             </Button>
+            <Button variant="outlined" color="primary" className="save-button" startIcon={<Save/>}
+                    disabled={sum.packages === 0} onClick={() => setSaveFor({ only: null })}>
+                Kaydet
+            </Button>
+            <Snackbar open={!!notice} autoHideDuration={6000}
+                      onClose={(e, reason) => { if (reason !== "clickaway") setNotice("") }}>
+                <Alert severity="success" role="status" onClose={() => setNotice("")} closeText="Kapat">
+                    {notice}
+                </Alert>
+            </Snackbar>
             {exportError && <Alert severity="error" role="alert" className="result-alert">{exportError}</Alert>}
 
             <Tabs value={tab} onChange={(e, v) => setTab(v)} indicatorColor="primary" className="result-tabs">
@@ -198,7 +222,7 @@ const PackageResults = ({
                     {shown.length === 0 && <Typography className="muted">Süzgece uyan program yok.</Typography>}
                     {shown.map((g, i) => (
                         <GroupAccordion key={g.key} group={g} overflow={overflows.get(g.key)} gaps={gapAlerts.get(g.key)} onToggle={toggle}
-                                        maxGap={result.maxGapHours} maxIdle={result.maxIdleHours} timeWindow={result.timeWindow}
+                                        maxGap={result.maxGapHours} maxIdle={result.maxIdleHours} onSave={saveCard} timeWindow={result.timeWindow}
                                         onSuggest={setSuggestFor} suggestBlocked={suggestBlocked}
                                         expanded={open[g.key] !== undefined ? open[g.key] : shown.length <= 3 || i === 0}/>
                     ))}
@@ -210,6 +234,10 @@ const PackageResults = ({
             {suggestFor && (
                 <AlternativesDialog target={suggestFor} semester={semester} result={result}
                                     onClose={closeSuggest} onApply={apply}/>
+            )}
+            {saveFor && (
+                <SaveDialog result={result} inputs={inputs} signature={signature} record={record}
+                            only={saveFor.only} onClose={() => setSaveFor(null)} onSaved={saved}/>
             )}
         </Paper>
     )
