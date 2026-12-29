@@ -7,7 +7,7 @@ import PackageGroups from "./PackageGroups";
 import PackageResults from "./PackageResults";
 import {
     applyScenario, buildRequest, capsText, DEFAULT_GROUP_SIZE, DEFAULT_LIMIT, DEFAULT_WINDOW, defaultTerm, errorText, groupLabel, inputSignature, inRange,
-    isBadCap, newRow, offeredMap, parseStorage, realSemesters, rowCourses, rowKey, rowProblems, scrollToElement, semesterKey,
+    isBadCap, isBadLimit, MAX_GAP, MAX_IDLE, newRow, offeredMap, parseStorage, realSemesters, rowCourses, rowKey, rowProblems, scrollToElement, semesterKey,
     STORAGE_KEY, termItems, windowProblem,
 } from "./packagesUtils";
 import "../StudentsPage/StudentsPage.scss";
@@ -104,6 +104,8 @@ const PackagesPage = () => {
     const [selectedKey, setSelectedKey] = useState(null)
     const [limit, setLimit] = useState(saved ? saved.limit : DEFAULT_LIMIT)
     const [groupSize, setGroupSize] = useState(saved ? saved.groupSize : DEFAULT_GROUP_SIZE)
+    const [maxGap, setMaxGap] = useState(saved ? saved.maxGap : "")
+    const [maxIdle, setMaxIdle] = useState(saved ? saved.maxIdle : "")
     const [rows, setRows] = useState([])
     const [rowsRestored, setRowsRestored] = useState(false)
     const [caps, setCaps] = useState(saved ? saved.caps : {})
@@ -155,8 +157,12 @@ const PackagesPage = () => {
 
     useEffect(() => {
         if (selectedKey === null || !rowsRestored) return
-        writeStorage({ semesterKey: selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities })
-    }, [selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities, rowsRestored])
+        writeStorage({
+            semesterKey: selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities,
+            maxGap, maxIdle,
+        })
+    }, [selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities, maxGap, maxIdle,
+        rowsRestored])
 
     // Satırlardaki müfredatların ayrıntısı; her biri bir kez istenir.
     useEffect(() => {
@@ -235,12 +241,13 @@ const PackagesPage = () => {
     const request = useMemo(
         () => buildRequest({
             semesterKey: selectedKey, limit, groupSize, rows: prepared.list, caps, timeWindow, mergeSmall,
-            useCapacities: capacitiesOn,
+            useCapacities: capacitiesOn, maxGap, maxIdle,
         }),
-        [selectedKey, limit, groupSize, prepared, caps, timeWindow, mergeSmall, capacitiesOn])
+        [selectedKey, limit, groupSize, prepared, caps, timeWindow, mergeSmall, capacitiesOn, maxGap, maxIdle])
     const signature = useMemo(
         () => inputSignature(request, groupSize, capacityStamp), [request, groupSize, capacityStamp])
     const invalid = prepared.invalid || !inRange(limit, 1, 12) || !inRange(groupSize, 1, 5000)
+        || isBadLimit(maxGap, MAX_GAP) || isBadLimit(maxIdle, MAX_IDLE)
 
     const badCap = prepared.list.reduce((found, r) => found || r.codes.find(c => isBadCap(caps[c])), undefined)
 
@@ -339,7 +346,8 @@ const PackagesPage = () => {
                                  mergeSmall={mergeSmall} onMergeSmall={setMergeSmall}
                                  capacity={capacity} onRetryCapacity={reloadCapacity}
                                  useCapacities={useCapacities} onUseCapacities={setUseCapacities}
-                                 onCapacitySaved={reloadCapacity}/>
+                                 onCapacitySaved={reloadCapacity}
+                                 maxGap={maxGap} onMaxGap={setMaxGap} maxIdle={maxIdle} onMaxIdle={setMaxIdle}/>
 
                 <PackageGroups plansStatus={plansStatus} onRetryPlans={retryPlans} plans={plans}
                                coursesStatus={coursesStatus} onRetryCourses={retryCourses}

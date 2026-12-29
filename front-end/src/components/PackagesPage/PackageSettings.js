@@ -8,7 +8,7 @@ import { Cancel } from "@material-ui/icons";
 import CapacityImport from "./CapacityImport";
 import {
     addBlocked, blockText, capacityStatusText, clockText, DAY_LABELS, DAY_NAMES, DAY_ORDER, inRange, MAX_HOUR, MIN_HOUR, removeBlocked,
-    semesterKey, toggleDay, windowProblem,
+    isBadLimit, MAX_GAP, MAX_IDLE, semesterKey, toggleDay, windowProblem,
 } from "./packagesUtils";
 
 const hoursFrom = (first, last) => Array.from({ length: last - first + 1 }, (v, i) => first + i)
@@ -27,6 +27,19 @@ const SmallSelect = ({ id, label, value, onChange, options, className }) => (
 const hourOptions = (hours, after) =>
     hours.map(h => ({ value: h, text: clockText(h), disabled: after !== undefined && h <= after }))
 const DAY_OPTIONS = DAY_ORDER.map(d => ({ value: d, text: DAY_NAMES[d] }))
+
+// Boş bırakılabilen saat sınırı.
+const GapField = ({ label, value, onChange, max, help }) => {
+    const bad = isBadLimit(value, max)
+    return (
+        <TextField label={label} type="number" size="small" variant="outlined" value={value} placeholder="sınırsız"
+                   id={`packages-gap-${max}`} className="number-field wide" error={bad}
+                   onChange={e => onChange(e.target.value)} InputLabelProps={{ shrink: true }}
+                   inputProps={{ min: 0, max }}
+                   InputProps={{ endAdornment: <InputAdornment position="end">saat</InputAdornment> }}
+                   helperText={bad ? `0–${max} arası yazın ya da boş bırakın.` : help}/>
+    )
+}
 
 const TimeWindow = ({ value, onChange }) => {
     const [draft, setDraft] = useState({ day: "Mo", start: 12, end: 13 })
@@ -133,6 +146,7 @@ const PackageSettings = ({
     status, onRetry, semesters, selectedKey, onSemester, limit, onLimit, groupSize, onGroupSize,
     timeWindow, onTimeWindow, mergeSmall, onMergeSmall,
     capacity, onRetryCapacity, useCapacities, onUseCapacities, onCapacitySaved,
+    maxGap, onMaxGap, maxIdle, onMaxIdle,
 }) => {
     const badLimit = !inRange(limit, 1, 12)
     const badSize = !inRange(groupSize, 1, 5000)
@@ -167,6 +181,10 @@ const PackageSettings = ({
                            inputProps={{ min: 1, max: 12 }}
                            InputProps={{ endAdornment: <InputAdornment position="end">ders saati</InputAdornment> }}
                            helperText={badLimit ? "1–12 arası yazın." : "Bu kadar dersten sonra en az 1 saat ara olur."}/>
+                <GapField label="Üst üste boşluk en fazla" value={maxGap} onChange={onMaxGap} max={MAX_GAP}
+                          help="İki ders arasında en çok bu kadar beklenir."/>
+                <GapField label="Haftalık toplam boşluk en fazla" value={maxIdle} onChange={onMaxIdle} max={MAX_IDLE}
+                          help="Haftadaki bütün boşlukların toplamı."/>
                 <TextField label="Bir pakette en çok" type="number" size="small" variant="outlined" value={groupSize}
                            className="number-field wide" onChange={e => onGroupSize(e.target.value)} error={badSize}
                            inputProps={{ min: 1, max: 5000 }}

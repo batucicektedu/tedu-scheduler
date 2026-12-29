@@ -38,6 +38,11 @@ export const inRange = (value, min, max) => {
     return n !== null && n >= min && n <= max
 }
 
+// Boşluk sınırları (saat): boş = sınır yok.
+export const MAX_GAP = 12
+export const MAX_IDLE = 60
+export const isBadLimit = (value, max) => value !== "" && !inRange(value, 0, max)
+
 export const semesterKey = (semester) => `${semester.year}-${semester.code}`
 
 // Boş = sınırsız; onun dışında 1 ya da daha büyük tam sayı olmalı.
@@ -161,7 +166,7 @@ export const courseMatches = (course, query) => {
 
 // rows: [{key, label, students, packageCount (yazılan, "" = otomatik), codes}]
 export const buildRequest = ({
-    semesterKey: semester, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities,
+    semesterKey: semester, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities, maxGap, maxIdle,
 }) => {
     const used = new Set()
     const groups = rows.map(r => {
@@ -182,7 +187,10 @@ export const buildRequest = ({
     })
     const merge = mergeSmall ? { mergeSmall: true, packageSize: toInt(groupSize) } : {}
     const stored = useCapacities ? { useCapacities: true } : {}
-    return { semester, maxConsecutiveHours: toInt(limit), groups, sectionCaps, timeWindow, ...merge, ...stored }
+    const gaps = {}
+    if (inRange(maxGap, 0, MAX_GAP)) gaps.maxGapHours = toInt(maxGap)
+    if (inRange(maxIdle, 0, MAX_IDLE)) gaps.maxIdleHours = toInt(maxIdle)
+    return { semester, maxConsecutiveHours: toInt(limit), groups, sectionCaps, timeWindow, ...merge, ...stored, ...gaps }
 }
 
 // "ENG 101 en çok 30, LIBE 110 en çok 60" ya da boş.
@@ -426,6 +434,8 @@ export const parseStorage = (raw) => {
         timeWindow: normalizeWindow(data.timeWindow),
         mergeSmall: data.mergeSmall === true,
         useCapacities: data.useCapacities !== false,
+        maxGap: inRange(data.maxGap, 0, MAX_GAP) ? String(data.maxGap) : "",
+        maxIdle: inRange(data.maxIdle, 0, MAX_IDLE) ? String(data.maxIdle) : "",
     }
 }
 
@@ -485,6 +495,22 @@ export const overCapacity = (result, group) => {
     if (!over.length) return ""
     const merged = result.mergeSmall ? " Bölüm bölünmesin diye paket sayısı artırılmadı." : ""
     return `Şube kapasitesi aşıldı: ${over.join(", ")}.${merged}`
+}
+
+// Paket sınırı aşıyor mu; sınır ya da değer yoksa hayır.
+export const overLimit = (value, limit) => hasNumber(value) && hasNumber(limit) && value > limit
+
+// Grubun boşluk sınırını tutturamayan paketleri için uyarı; yoksa boş.
+export const overGaps = (result, group) => {
+    const over = []
+    ;(group.packages || []).forEach(p => {
+        const reasons = []
+        if (overLimit(p.longestGap, result.maxGapHours)) reasons.push(`en uzun ${p.longestGap} saat`)
+        if (overLimit(p.idleHours, result.maxIdleHours)) reasons.push(`haftalık toplam ${p.idleHours} saat`)
+        if (reasons.length) over.push(`Paket ${p.no} (${reasons.join(", ")})`)
+    })
+    if (!over.length) return ""
+    return `Boşluk sınırı ${over.length} pakette tutturulamadı: ${over.join(", ")}. Bu derslerle daha iyisi bulunamadı.`
 }
 
 export const capacityPlaceholder = (sections) => {
@@ -576,9 +602,11 @@ export const changeLines = (change) => {
     return change.changedCourses.map(code => `${code}: ${side(change.before, code)} → ${side(change.after, code)}`)
 }
 
-// Üçünde de küçük olan daha iyidir.
+// Hepsinde küçük olan daha iyidir. En uzun boşluk yalnız yanıtta varsa gösterilir.
 export const metricChanges = (before, after) =>
-    [["Gün", "dayCount"], ["Boş saat", "idleHours"], ["En uzun üst üste", "longestRun"]].map(([label, field]) => {
+    [["Gün", "dayCount"], ["Boş saat", "idleHours"], ["En uzun üst üste", "longestRun"],
+        ...(hasNumber(before.longestGap) && hasNumber(after.longestGap) ? [["En uzun boşluk", "longestGap"]] : []),
+    ].map(([label, field]) => {
         const from = before[field]
         const to = after[field]
         return { label, from, to, trend: to < from ? "better" : to > from ? "worse" : "same" }

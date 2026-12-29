@@ -1,10 +1,16 @@
 import React, { memo } from "react";
-import { Button, Paper, Typography } from "@material-ui/core";
+import { Button, Chip, Paper, Typography } from "@material-ui/core";
 import { Warning } from "@material-ui/icons";
 import WeekGrid from "./WeekGrid";
-import { hoursText, longRunText, membersText } from "./packagesUtils";
+import { hoursText, longRunText, membersText, overLimit } from "./packagesUtils";
 
-const PackageCard = ({ pkg, groupKey, programme, range, colors, timeWindow, onSuggest, suggestBlocked }) => (
+const LimitChip = ({ value, limit }) => (overLimit(value, limit)
+    ? <> <Chip component="span" size="small" className="chip-warning" label={`sınır ${limit}`}/></>
+    : null)
+
+const PackageCard = ({
+    pkg, groupKey, programme, range, colors, timeWindow, onSuggest, suggestBlocked, maxGap, maxIdle,
+}) => (
     <Paper variant="outlined" className="package-card">
         <div className="package-head">
             <Typography variant="subtitle1" component="h4" className="package-title">
@@ -27,7 +33,11 @@ const PackageCard = ({ pkg, groupKey, programme, range, colors, timeWindow, onSu
             </Typography>
         )}
         <Typography variant="body2" className="muted">
-            {`${pkg.dayCount} gün · ${pkg.idleHours} boş saat · en uzun ${pkg.longestRun} saat üst üste`}
+            {`${pkg.dayCount} gün · ${pkg.idleHours} boş saat`}
+            <LimitChip value={pkg.idleHours} limit={maxIdle}/>
+            {` · en uzun ${pkg.longestRun} saat üst üste`}
+            {typeof pkg.longestGap === "number" && ` · En uzun boşluk ${pkg.longestGap} saat`}
+            <LimitChip value={pkg.longestGap} limit={maxGap}/>
         </Typography>
         {pkg.sameAs != null && (
             <Typography variant="body2" className="muted">{`Paket ${pkg.sameAs} ile aynı program`}</Typography>

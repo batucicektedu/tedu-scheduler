@@ -6,6 +6,7 @@ import {
     addBlocked, blockText, clockText, DEFAULT_WINDOW, isAllowed, normalizeWindow, removeBlocked, toggleDay,
     windowProblem, sharedPackages,
     capacityLists, capacityPlaceholder, capacityStatusText, isExcelName, overCapacity, usageLabel,
+    isBadLimit, overGaps,
     applyScenario, changeLines, markSame, metricChanges, scenarioPacks, scenarioTitle,
 } from "./packagesUtils"
 
@@ -406,4 +407,28 @@ test("içe aktarma listeleri ilk 10 satırı gösterir", () => {
     expect(lists[1].lines).toEqual(["B_01: 0 (sıfır)"])
     expect(lists[2].lines).toEqual(["C_01: 20, 25; 20 kullanıldı"])
     expect(capacityLists({})).toEqual([])
+})
+
+test("boşluk sınırları: boşken istek aynı, geçersiz değer gönderilmez, kayıttan okunur", () => {
+    const input = { semesterKey: "2026-001", limit: "3", groupSize: "25", rows: [], caps: {} }
+    expect(Object.keys(buildRequest({ ...input, maxGap: "", maxIdle: "" }))).toEqual(Object.keys(buildRequest(input)))
+    expect(buildRequest({ ...input, maxGap: "0", maxIdle: "9" })).toMatchObject({ maxGapHours: 0, maxIdleHours: 9 })
+    expect("maxGapHours" in buildRequest({ ...input, maxGap: "13" })).toBe(false)
+    expect([isBadLimit("", 12), isBadLimit("12", 12), isBadLimit("13", 12), isBadLimit("-1", 12)])
+        .toEqual([false, false, true, true])
+    expect(parseStorage('{"maxGap":"2","maxIdle":"61"}')).toMatchObject({ maxGap: "2", maxIdle: "" })
+    expect(parseStorage("{}")).toMatchObject({ maxGap: "", maxIdle: "" })
+})
+
+test("boşluk uyarısı ve ölçüsü", () => {
+    const group = { packages: [
+        { no: 1, longestGap: 4, idleHours: 4 }, { no: 2, longestGap: 2, idleHours: 6 },
+        { no: 3, longestGap: 1, idleHours: 9 },
+    ] }
+    expect(overGaps({ maxGapHours: 2, maxIdleHours: 8 }, group)).toBe("Boşluk sınırı 2 pakette tutturulamadı: "
+        + "Paket 1 (en uzun 4 saat), Paket 3 (haftalık toplam 9 saat). Bu derslerle daha iyisi bulunamadı.")
+    expect(overGaps({}, group)).toBe("")
+    const after = pack(1, [], { longestGap: 2 })
+    expect(metricChanges(pack(1, [], { longestGap: 3 }), after)[3])
+        .toEqual({ label: "En uzun boşluk", from: 3, to: 2, trend: "better" })
 })
