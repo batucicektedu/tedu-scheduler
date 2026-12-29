@@ -24,8 +24,15 @@ public final class PackageAlternatives {
         private final int[] mask;
         /** Zaman aralığı kuralına göre bir pakete yeni verilebilir mi. */
         private final boolean usable;
+        /** Kayıtlı şube kapasitesi; -1: yok. Derse elle sınır girildiyse bakılmaz. */
+        private final int capacity;
 
         public Section(String course, String code, int[] mask, boolean usable) {
+            this(course, code, mask, usable, -1);
+        }
+
+        public Section(String course, String code, int[] mask, boolean usable, int capacity) {
+            this.capacity = capacity;
             this.course = course;
             this.code = code;
             this.mask = mask.clone();
@@ -158,10 +165,13 @@ public final class PackageAlternatives {
         final List<Integer> blockers = new ArrayList<>(); // ilk ihlale karışan dersler
         int[][] rest = new int[0][]; // üye → oynatılan ders dışındaki saatleri
 
-        boolean capOk(int course, int before, int after) {
+        boolean capOk(int course, int section, int before, int after) {
             int cap = courseCap[course];
-            if (cap < 0 || before == after) return true;
-            return before <= cap && after <= cap; // aşılmış sınır aynı kalmalı ki gösterilen uyarı doğru olsun
+            if (before == after) return true;
+            if (cap >= 0) return before <= cap && after <= cap; // aşılmış sınır aynı kalmalı ki gösterilen uyarı doğru olsun
+            // kayıtlı kapasite: aşım büyümesin; dolu şubeden çıkmak her zaman serbest
+            int capacity = sections[section].capacity;
+            return capacity < 0 || Math.max(0, after - capacity) <= Math.max(0, before - capacity);
         }
 
         boolean valid(Coh cohort) {
@@ -460,7 +470,8 @@ public final class PackageAlternatives {
             if (!s.sections[mine].usable || !s.sections[theirs].usable) continue;
             // yük koşulu ders başına bağımsızdır, kombinasyonlardan önce elenir
             int moved = b.takers[c] - a.takers[c];
-            if (s.capOk(c, s.load[mine], s.load[mine] + moved) && s.capOk(c, s.load[theirs], s.load[theirs] - moved)) {
+            if (s.capOk(c, mine, s.load[mine], s.load[mine] + moved)
+                    && s.capOk(c, theirs, s.load[theirs], s.load[theirs] - moved)) {
                 open[n++] = c;
             }
         }
@@ -614,14 +625,16 @@ public final class PackageAlternatives {
         for (int i : s.byCourse[course]) {
             heaviest = Math.max(heaviest, s.load[i]);
             if (!s.sections[i].usable || s.hours[i] == s.hours[current]) continue;
+            // yeri olmayan şube, aynı saatteki başka bir şubenin önüne geçmesin
+            if (!s.capOk(course, i, s.load[i], s.load[i] + moved)) continue;
             Integer other = best.get(s.hours[i]);
             if (other == null || s.load[i] < s.load[other]) best.put(s.hours[i], i);
         }
-        if (!s.capOk(course, s.load[current], s.load[current] - moved)) return new int[0];
+        if (!s.capOk(course, current, s.load[current], s.load[current] - moved)) return new int[0];
         int ceiling = Math.max(heaviest, moved);
         List<Integer> result = new ArrayList<>();
         for (int i : best.values()) {
-            if (s.load[i] + moved <= ceiling && s.capOk(course, s.load[i], s.load[i] + moved)) result.add(i);
+            if (s.load[i] + moved <= ceiling) result.add(i);
         }
         return toArray(result);
     }

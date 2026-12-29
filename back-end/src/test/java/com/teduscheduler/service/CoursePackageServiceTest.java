@@ -876,4 +876,20 @@ public class CoursePackageServiceTest {
         capacities("A_01", 20, "A_02", 12);
         assertNull(service.generate(r).getGroups().get(0).getPackages().get(0).getShared());
     }
+
+    @Test
+    public void alternativesFollowThePostedCapacities() throws Exception {
+        data(row("A", 1, "01", "Mo", 9, 10), row("A", 2, "02", "Tu", 9, 10));
+        capacities("A_01", 30, "A_02", 10);
+        CoursePackageResponse result = service.generate(capped(request(group("a", 20, 1, "A"))));
+        assertEquals("A_01", codesOf(result.getGroups().get(0).getPackages().get(0)).get(0));
+        // 20 kişi 10 kişilik şubeye giremez
+        assertTrue(service.alternatives(alternativesFor("a", 1, result)).getScenarios().isEmpty());
+
+        result.getSectionUsage().get(0).getSections().get(1).setCapacity(20);
+        CoursePackageAlternatives found = service.alternatives(alternativesFor("a", 1, result));
+        assertEquals(1, found.getScenarios().size());
+        assertEquals(Integer.valueOf(20),
+                found.getScenarios().get(0).getSectionUsage().get(0).getSections().get(1).getCapacity());
+    }
 }

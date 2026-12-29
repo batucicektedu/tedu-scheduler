@@ -34,6 +34,7 @@ public final class CoursePackageExcel {
         final CellStyle title;
         final CellStyle grid;
         final CellStyle wrap;
+        final CellStyle warning;
 
         Styles(Workbook wb) {
             Font bold = wb.createFont();
@@ -56,6 +57,10 @@ public final class CoursePackageExcel {
             wrap = wb.createCellStyle();
             wrap.setWrapText(true);
             wrap.setVerticalAlignment(VerticalAlignment.TOP);
+
+            warning = wb.createCellStyle();
+            warning.setFillForegroundColor(IndexedColors.LIGHT_ORANGE.getIndex());
+            warning.setFillPattern(FillPatternType.SOLID_FOREGROUND);
         }
 
         private static void border(CellStyle style) {
@@ -79,7 +84,7 @@ public final class CoursePackageExcel {
             for (CoursePackageResponse.Group g : groups) {
                 if (!clean(g.getPackages()).isEmpty()) grid(wb, styles, g, sheetName(label(g), names));
             }
-            usage(wb, styles, clean(response.getSectionUsage()));
+            usage(wb, styles, clean(response.getSectionUsage()), response.isUseCapacities());
             warnings(wb, styles, groups);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             wb.write(out);
@@ -209,10 +214,14 @@ public final class CoursePackageExcel {
         return String.join("\n", entries);
     }
 
-    private static void usage(Workbook wb, Styles styles, List<CoursePackageResponse.CourseUsage> courses) {
-        Sheet sheet = flatSheet(wb, styles, USAGE_SHEET,
-                new String[]{"Ders kodu", "Ders adı", "Şube", "Paket sayısı", "Öğrenci sayısı", "Şube başına en çok"},
-                new int[]{14, 40, 18, 15, 16, 22});
+    private static void usage(Workbook wb, Styles styles, List<CoursePackageResponse.CourseUsage> courses,
+                              boolean capacities) {
+        List<String> headers = new ArrayList<>(Arrays.asList("Ders kodu", "Ders adı", "Şube", "Paket sayısı",
+                "Öğrenci sayısı", "Şube başına en çok"));
+        if (capacities) headers.add(5, "Kapasite");
+        Sheet sheet = flatSheet(wb, styles, USAGE_SHEET, headers.toArray(new String[0]),
+                capacities ? new int[]{14, 40, 18, 15, 16, 12, 22} : new int[]{14, 40, 18, 15, 16, 22});
+        int last = headers.size() - 1;
         int r = 1;
         for (CoursePackageResponse.CourseUsage c : courses) {
             for (CoursePackageResponse.SectionLoad s : clean(c.getSections())) {
@@ -222,11 +231,19 @@ public final class CoursePackageExcel {
                 text(row, 2, s.getSectionCode());
                 number(row, 3, s.getPackages());
                 number(row, 4, s.getStudents());
-                if (c.getCap() == null) text(row, 5, "");
-                else number(row, 5, c.getCap());
+                if (c.getCap() == null) text(row, last, "");
+                else number(row, last, c.getCap());
+                if (!capacities) continue;
+                if (s.getCapacity() == null) text(row, 5, "");
+                else number(row, 5, s.getCapacity());
+                // elle sınır girilen derste kayıtlı kapasite geçerli değildir
+                if (c.getCap() == null && s.getCapacity() != null && s.getStudents() > s.getCapacity()) {
+                    row.getCell(4).setCellStyle(styles.warning);
+                    row.getCell(5).setCellStyle(styles.warning);
+                }
             }
         }
-        filter(sheet, r - 1, 6);
+        filter(sheet, r - 1, headers.size());
     }
 
     private static void warnings(Workbook wb, Styles styles, List<CoursePackageResponse.Group> groups) {

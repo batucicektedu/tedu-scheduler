@@ -409,4 +409,72 @@ public class PackageAlternativesTest {
         assertEquals(6, run(cohorts.toArray(new PackageAlternatives.Cohort[0])).size());
         assertTrue(System.currentTimeMillis() - start < 2000);
     }
+
+    // ---- kayıtlı şube kapasitesi ----
+
+    private void section(String code, String hours, int capacity) {
+        int[] mask = new int[7];
+        for (int d = 0; d < 7; d++) mask[d] = maskOf(hours, d);
+        PackageAlternatives.Section s =
+                new PackageAlternatives.Section(code.substring(0, 1), code, mask, true, capacity);
+        all.add(s);
+        byCode.put(code, s);
+    }
+
+    private static int maskOf(String hours, int day) {
+        int mask = 0;
+        List<String> days = Arrays.asList("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su");
+        for (String part : hours.split(",")) {
+            String[] p = part.trim().split(" ");
+            if (days.indexOf(p[0]) != day) continue;
+            for (int h = Integer.parseInt(p[1]); h < Integer.parseInt(p[2]); h++) mask |= 1 << h;
+        }
+        return mask;
+    }
+
+    @Test
+    public void storedCapacityAllowsEnteringOnlyUpToIt() {
+        section("A1", "Mo 9 11", 30);
+        section("A2", "Tu 9 11", 10);
+        assertEquals(Collections.singletonList("SOLO -1 A=A2"), run(single(10, "A1")));
+        assertEquals(Collections.<String>emptyList(), run(single(11, "A1")));
+    }
+
+    @Test
+    public void storedCapacityAlwaysAllowsLeavingAnOverFullSection() {
+        section("A1", "Mo 9 11", 5);
+        section("A2", "Tu 9 11", 10);
+        assertEquals(Collections.singletonList("SOLO -1 A=A2"), run(single(10, "A1")));
+    }
+
+    @Test
+    public void storedCapacitySwapMayNotCreateOrGrowAnOverflow() {
+        section("A1", "Mo 9 11", 25);
+        section("A2", "Tu 9 11", 15);
+        section("B1", "Th 9 11");
+        // A2 20 kişiyle aşık; takasla 10 kişiye iner, A1 kapasitesinde kalır
+        assertEquals(1, swaps(run(single(20, "A2"), single(10, "A1 B1"))).size());
+        // aşımı başka şubeye taşıyan takas olmaz
+        section("A3", "We 9 11", 15);
+        assertTrue(swaps(run(single(20, "A2"), single(10, "A3 B1"))).isEmpty());
+        // zaten aşık şube büyüyemez
+        assertTrue(swaps(run(single(10, "A3 B1"), single(20, "A2"))).isEmpty());
+    }
+
+    @Test
+    public void fullSectionDoesNotHideAnotherAtTheSameHours() {
+        section("A1", "Mo 9 11", 100);
+        section("A2", "Tu 9 11", 5);
+        section("A3", "Tu 9 11", 40);
+        List<String> found = solos(run(single(10, "A1"), single(30, "A1"), single(8, "A3")));
+        assertEquals(Collections.singletonList("SOLO -1 A=A3"), found);
+    }
+
+    @Test
+    public void typedCapReplacesStoredCapacity() {
+        section("A1", "Mo 9 11", 30);
+        section("A2", "Tu 9 11", 5);
+        caps.put("A", 10);
+        assertEquals(Collections.singletonList("SOLO -1 A=A2"), run(single(10, "A1")));
+    }
 }

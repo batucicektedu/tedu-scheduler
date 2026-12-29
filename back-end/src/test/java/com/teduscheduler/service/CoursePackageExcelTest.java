@@ -161,4 +161,42 @@ public class CoursePackageExcelTest {
             assertNotNull(wb.getSheet("Grup"));
         }
     }
+
+    @Test
+    public void capacityColumnOnlyWhenCapacitiesAreUsed() throws Exception {
+        CoursePackageResponse response = new CoursePackageResponse();
+        response.getGroups().add(group("1", "Grup"));
+        CoursePackageResponse.CourseUsage usage = new CoursePackageResponse.CourseUsage();
+        usage.setCourseCode("A");
+        for (Integer capacity : new Integer[]{10, 40, null}) {
+            CoursePackageResponse.SectionLoad load = new CoursePackageResponse.SectionLoad();
+            load.setSectionCode("A_0");
+            load.setStudents(20);
+            load.setCapacity(capacity);
+            usage.getSections().add(load);
+        }
+        response.getSectionUsage().add(usage);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            Sheet sheet = wb.getSheet("Şube kullanımı");
+            assertEquals("Şube başına en çok", text(sheet, 0, 5));
+            assertNull(sheet.getRow(0).getCell(6));
+        }
+        response.setUseCapacities(true);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            Sheet sheet = wb.getSheet("Şube kullanımı");
+            assertEquals("Kapasite", text(sheet, 0, 5));
+            assertEquals("Şube başına en çok", text(sheet, 0, 6));
+            assertEquals(10, sheet.getRow(1).getCell(5).getNumericCellValue(), 0);
+            assertEquals(IndexedColors.LIGHT_ORANGE.getIndex(),
+                    sheet.getRow(1).getCell(4).getCellStyle().getFillForegroundColor());
+            assertEquals(FillPatternType.NO_FILL, sheet.getRow(2).getCell(4).getCellStyle().getFillPatternEnum());
+            assertEquals("", text(sheet, 3, 5));
+        }
+        usage.setCap(15);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            assertEquals(FillPatternType.NO_FILL,
+                    wb.getSheet("Şube kullanımı").getRow(1).getCell(4).getCellStyle().getFillPatternEnum());
+        }
+    }
 }

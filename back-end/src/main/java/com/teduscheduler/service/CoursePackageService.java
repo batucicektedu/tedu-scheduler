@@ -276,6 +276,7 @@ public class CoursePackageService {
         Map<Integer, SectionData> data = sections(courseRepository.findSectionHourRowsByCodes(semesterId, codeList));
         addNames(semesterId, codeList, data);
         if (window != null) markOutside(window, data.values());
+        if (result.isUseCapacities()) addCapacities(result, data.values());
 
         SortedMap<String, List<SectionData>> courses = byCourse(data.values());
         Map<String, SectionData> byCode = new HashMap<>();
@@ -288,7 +289,7 @@ public class CoursePackageService {
             for (SectionData s : list) {
                 byCode.putIfAbsent(s.sectionCode, s);
                 PackageAlternatives.Section section = new PackageAlternatives.Section(s.courseCode, s.sectionCode,
-                        s.mask, !anyInside || !s.outsideWindow);
+                        s.mask, !anyInside || !s.outsideWindow, s.capacity == null ? -1 : s.capacity);
                 input.put(s, section);
                 dataOfInput.put(section, s);
                 PackageGenerator.Section packed =
@@ -373,6 +374,20 @@ public class CoursePackageService {
             response.getScenarios().add(scenario);
         }
         return response;
+    }
+
+    /** Alternatiflerde kapasite ekrandaki sonuçtan gelir: öneriler gösterilen sayılarla tutarlı kalsın. */
+    private static void addCapacities(CoursePackageResponse result, Collection<SectionData> sections) {
+        Map<String, Integer> posted = new HashMap<>();
+        if (result.getSectionUsage() != null) {
+            for (CoursePackageResponse.CourseUsage usage : result.getSectionUsage()) {
+                if (usage == null || usage.getSections() == null) continue;
+                for (CoursePackageResponse.SectionLoad s : usage.getSections()) {
+                    if (s != null) posted.put(s.getSectionCode(), s.getCapacity());
+                }
+            }
+        }
+        for (SectionData s : sections) s.capacity = posted.get(s.sectionCode);
     }
 
     /** Ortak paketin üyeleri bir arada; sıra, ilk üyenin sonuçtaki yeri. Paket şubeleri de burada eşlenir. */
