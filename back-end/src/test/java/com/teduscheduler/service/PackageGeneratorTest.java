@@ -294,4 +294,85 @@ public class PackageGeneratorTest {
         }
         return out.toString();
     }
+
+    // ---- boşluk sınırları ----
+
+    private static int[] hour(int day, int hour) {
+        int[] mask = new int[PackageGenerator.DAYS];
+        mask[day] = 1 << hour;
+        return mask;
+    }
+
+    @Test
+    public void depthSearchFindsTheGapFreeProgrammeTheBoundSearchMisses() {
+        List<PackageGenerator.Section> sections = new ArrayList<>();
+        int[] anchor = new int[PackageGenerator.DAYS];
+        for (int d = 0; d < 5; d++) anchor[d] = 1 << 6;
+        sections.add(new PackageGenerator.Section("A", "A_1", anchor));
+        List<String> courses = new ArrayList<>(Collections.singletonList("A"));
+        for (int i = 0; i < 8; i++) {
+            String course = "C" + i;
+            courses.add(course);
+            // hafta içi şubeler boşluk bırakır; yalnız cumartesiler bitişik ve en son denenir
+            for (int d = 0; d < 5; d++) {
+                sections.add(new PackageGenerator.Section(course, course + "_" + d, hour(d, 8 + 2 * i)));
+            }
+            sections.add(new PackageGenerator.Section(course, course + "_9", hour(5, 8 + i)));
+        }
+        PackageGenerator.GroupResult r = PackageGenerator.generate(sections,
+                Collections.singletonList(new PackageGenerator.Group("g", courses, 10, 1)), 12,
+                null, new PackageGenerator.Options(false, 0, 0, -1)).get(0);
+        for (PackageGenerator.Section s : r.packages.get(0).sections) {
+            if (!s.course.equals("A")) assertEquals(s.course + "_9", s.code);
+        }
+    }
+
+    @Test
+    public void gapLimitsNeverAddOverflowOrUnplacedPackages() {
+        Random random = new Random(7);
+        for (int run = 0; run < 400; run++) {
+            List<PackageGenerator.Section> sections = new ArrayList<>();
+            Map<String, Integer> stored = new HashMap<>();
+            Map<String, Integer> typed = new HashMap<>();
+            for (String course : new String[]{"A", "B", "C"}) {
+                for (int i = 0, n = 1 + random.nextInt(3); i < n; i++) {
+                    int cap = random.nextBoolean() ? -1 : 5 + random.nextInt(20);
+                    PackageGenerator.Section s = new PackageGenerator.Section(course, course + "_" + i,
+                            hour(random.nextInt(2), 9 + random.nextInt(6)), cap);
+                    sections.add(s);
+                    stored.put(s.code, cap);
+                }
+                if (random.nextInt(4) == 0) typed.put(course, 10 + random.nextInt(20));
+            }
+            List<PackageGenerator.Group> groups = Arrays.asList(
+                    new PackageGenerator.Group("x", Arrays.asList("A", "B"), 30, 3),
+                    new PackageGenerator.Group("y", Arrays.asList("A", "C"), 20, 2));
+            int[] plain = measure(PackageGenerator.generate(sections, groups, 6, typed,
+                    new PackageGenerator.Options(false, 0)), stored, typed);
+            int[] limited = measure(PackageGenerator.generate(sections, groups, 6, typed,
+                    new PackageGenerator.Options(false, 0, 0, 1)), stored, typed);
+            assertTrue("açıkta " + run, limited[0] <= plain[0]);
+            assertTrue("aşım " + run, limited[1] <= plain[1]);
+        }
+    }
+
+    /** {açıkta kalan paket, sınırı aşan öğrenci} */
+    private static int[] measure(List<PackageGenerator.GroupResult> results, Map<String, Integer> stored,
+                                 Map<String, Integer> typed) {
+        Map<String, Integer> load = new HashMap<>();
+        int unplaced = 0;
+        for (PackageGenerator.GroupResult r : results) {
+            unplaced += r.unplaced.size();
+            for (PackageGenerator.Pack p : r.packages) {
+                for (PackageGenerator.Section s : p.sections) load.merge(s.code, p.size, Integer::sum);
+            }
+        }
+        int over = 0;
+        for (Map.Entry<String, Integer> e : load.entrySet()) {
+            Integer cap = typed.get(e.getKey().substring(0, 1));
+            if (cap == null) cap = stored.get(e.getKey());
+            if (cap >= 0) over += Math.max(0, e.getValue() - cap);
+        }
+        return new int[]{unplaced, over};
+    }
 }

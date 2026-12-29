@@ -477,4 +477,43 @@ public class PackageAlternativesTest {
         caps.put("A", 10);
         assertEquals(Collections.singletonList("SOLO -1 A=A2"), run(single(10, "A1")));
     }
+
+    // ---- boşluk sınırları ----
+
+    private List<String> runWithGaps(int gap, int idle, PackageAlternatives.Cohort... cohorts) {
+        List<String> result = new ArrayList<>();
+        for (PackageAlternatives.Scenario s : PackageAlternatives.suggest(all, Arrays.asList(cohorts), 0,
+                new HashSet<>(Arrays.asList("A", "B")), caps, gap, idle)) {
+            result.add(s.type + " " + s.target.values().iterator().next().code);
+        }
+        return result;
+    }
+
+    @Test
+    public void swapMayNotPushTheOtherPackageOverTheLimit() {
+        section("A1", "Mo 9 10");
+        section("A2", "Mo 14 15");
+        section("B1", "Mo 10 11");
+        section("C1", "Mo 15 16");
+        // takas hedefi 3 saat, karşı paketi (A1 + C1) 5 saat aralı bırakır
+        assertTrue(swaps(runWithGaps(5, -1, single(10, "A1 B1"), single(10, "A2 C1"))).contains("SWAP A2"));
+        assertTrue(swaps(runWithGaps(4, -1, single(10, "A1 B1"), single(10, "A2 C1"))).isEmpty());
+    }
+
+    @Test
+    public void gapViolationsMayNotGrow() {
+        section("A1", "Mo 9 10");
+        section("A2", "Mo 14 15");
+        section("A3", "Mo 11 12");
+        section("A4", "Mo 16 17");
+        section("B1", "Mo 10 11");
+        // sınır içinde kalan tek geçiş A3 (1 saat ara)
+        assertEquals(Collections.singletonList("SOLO A3"), runWithGaps(1, -1, single(10, "A1 B1")));
+        assertEquals(Collections.singletonList("SOLO A3"), runWithGaps(-1, 1, single(10, "A1 B1")));
+        // zaten aşan paket (3 saat) daha az aşana geçebilir, daha çok aşana geçemez
+        List<String> found = runWithGaps(1, -1, single(10, "A2 B1"));
+        assertTrue(found.contains("SOLO A1"));
+        assertTrue(found.contains("SOLO A3"));
+        assertFalse(found.contains("SOLO A4"));
+    }
 }

@@ -37,6 +37,13 @@ public class CoursePackageRequest {
     private Boolean mergeSmall;
     private Integer packageSize;
     private Boolean useCapacities;
+    private Integer maxGapHours; // bir günde iki ders arası en çok bekleme
+    private Integer maxIdleHours; // haftalık toplam boşluk
+
+    public Integer getMaxGapHours() { return maxGapHours; }
+    public void setMaxGapHours(Integer maxGapHours) { this.maxGapHours = maxGapHours; }
+    public Integer getMaxIdleHours() { return maxIdleHours; }
+    public void setMaxIdleHours(Integer maxIdleHours) { this.maxIdleHours = maxIdleHours; }
 
     public Boolean getUseCapacities() { return useCapacities; }
     public void setUseCapacities(Boolean useCapacities) { this.useCapacities = useCapacities; }

@@ -78,7 +78,7 @@ public final class CoursePackageExcel {
         try (XSSFWorkbook wb = new XSSFWorkbook()) {
             Styles styles = new Styles(wb);
             List<CoursePackageResponse.Group> groups = clean(response.getGroups());
-            packages(wb, styles, groups);
+            packages(wb, styles, groups, response.getMaxGapHours(), response.getMaxIdleHours());
             // "History" Excel'de ayrılmış addır
             List<String> names = new ArrayList<>(Arrays.asList(PACKAGES_SHEET, USAGE_SHEET, WARNINGS_SHEET, "History"));
             for (CoursePackageResponse.Group g : groups) {
@@ -92,7 +92,10 @@ public final class CoursePackageExcel {
         }
     }
 
-    private static void packages(Workbook wb, Styles styles, List<CoursePackageResponse.Group> groups) {
+    private static void packages(Workbook wb, Styles styles, List<CoursePackageResponse.Group> groups,
+                                 Integer maxGap, Integer maxIdle) {
+        // boşluk sütunları yalnız sınır verildiğinde eklenir
+        boolean gaps = maxGap != null || maxIdle != null;
         boolean anyShared = false;
         for (CoursePackageResponse.Group g : groups) {
             for (CoursePackageResponse.Pack p : clean(g.getPackages())) anyShared |= p.getShared() != null;
@@ -100,8 +103,14 @@ public final class CoursePackageExcel {
         List<String> headers = new ArrayList<>(Arrays.asList("Program", "Paket", "Öğrenci sayısı", "Ders kodu",
                 "Ders adı", "Şube", "Gün ve saat", "Derslik", "Öğretim elemanı", "Not"));
         if (anyShared) headers.add("Aynı pakette");
+        List<Integer> widths = new ArrayList<>(Arrays.asList(45, 8, 15, 14, 36, 16, 30, 16, 32, 45, 60));
+        if (gaps) {
+            headers.addAll(3, Arrays.asList("Boş saat", "En uzun boşluk (saat)"));
+            widths.addAll(3, Arrays.asList(11, 23));
+        }
+        int shift = gaps ? 2 : 0;
         Sheet sheet = flatSheet(wb, styles, PACKAGES_SHEET, headers.toArray(new String[0]),
-                new int[]{45, 8, 15, 14, 36, 16, 30, 16, 32, 45, 60});
+                widths.stream().mapToInt(Integer::intValue).toArray());
         int r = 1;
         for (CoursePackageResponse.Group g : groups) {
             for (CoursePackageResponse.Pack p : clean(g.getPackages())) {
@@ -112,14 +121,20 @@ public final class CoursePackageExcel {
                     text(row, 0, label(g));
                     number(row, 1, p.getNo());
                     number(row, 2, p.getStudentCount());
-                    text(row, 3, s.getCourseCode());
-                    text(row, 4, s.getCourseName());
-                    text(row, 5, s.getSectionCode());
-                    text(row, 6, s.isOutsideWindow() ? hours(s) + " (ders saatleri dışında)" : hours(s));
-                    text(row, 7, join(s.getRooms()));
-                    text(row, 8, join(s.getInstructors()));
-                    text(row, 9, note);
-                    if (anyShared) text(row, 10, others);
+                    if (gaps) {
+                        limited(row, 3, p.getIdleHours(), maxIdle, styles);
+                        if (p.getLongestGap() == null) text(row, 4, "");
+                        else limited(row, 4, p.getLongestGap(), maxGap, styles);
+                    }
+                    text(row, shift + 3, s.getCourseCode());
+                    text(row, shift + 4, s.getCourseName());
+                    text(row, shift + 5, s.getSectionCode());
+                    text(row, shift + 6,
+                            s.isOutsideWindow() ? hours(s) + " (ders saatleri dışında)" : hours(s));
+                    text(row, shift + 7, join(s.getRooms()));
+                    text(row, shift + 8, join(s.getInstructors()));
+                    text(row, shift + 9, note);
+                    if (anyShared) text(row, shift + 10, others);
                 }
             }
         }
@@ -370,6 +385,11 @@ public final class CoursePackageExcel {
         // Excel hücre sınırı
         cell.setCellValue(v.length() > 32767 ? v.substring(0, 32767) : v);
         return cell;
+    }
+
+    private static void limited(Row row, int column, int value, Integer limit, Styles styles) {
+        number(row, column, value);
+        if (limit != null && value > limit) row.getCell(column).setCellStyle(styles.warning);
     }
 
     private static void number(Row row, int column, int value) {

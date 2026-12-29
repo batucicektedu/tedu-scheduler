@@ -199,4 +199,29 @@ public class CoursePackageExcelTest {
                     wb.getSheet("Şube kullanımı").getRow(1).getCell(4).getCellStyle().getFillPatternEnum());
         }
     }
+
+    @Test
+    public void gapColumnsOnlyWithLimits() throws Exception {
+        CoursePackageResponse response = new CoursePackageResponse();
+        response.getGroups().add(group("1", "Grup"));
+        CoursePackageResponse.Pack pack = response.getGroups().get(0).getPackages().get(0);
+        pack.setIdleHours(5);
+        pack.setLongestGap(3);
+        response.setMaxGapHours(2);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            Sheet sheet = wb.getSheet("Paketler");
+            assertEquals("Boş saat", text(sheet, 0, 3));
+            assertEquals("En uzun boşluk (saat)", text(sheet, 0, 4));
+            assertEquals("Ders kodu", text(sheet, 0, 5));
+            assertEquals(3, sheet.getRow(1).getCell(4).getNumericCellValue(), 0);
+            assertEquals(IndexedColors.LIGHT_ORANGE.getIndex(),
+                    sheet.getRow(1).getCell(4).getCellStyle().getFillForegroundColor());
+            assertEquals(FillPatternType.NO_FILL, sheet.getRow(1).getCell(3).getCellStyle().getFillPatternEnum());
+        }
+        response.setMaxGapHours(null);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(CoursePackageExcel.build(response)))) {
+            assertEquals("Ders kodu", text(wb.getSheet("Paketler"), 0, 3));
+        }
+    }
 }

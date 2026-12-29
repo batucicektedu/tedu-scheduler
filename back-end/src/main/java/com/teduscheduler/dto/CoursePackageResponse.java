@@ -119,6 +119,11 @@ public class CoursePackageResponse {
         private int studentCount;
         private int dayCount;
         private int idleHours;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private Integer longestGap; // yalnız boşluk sınırı verilince
+
+        public Integer getLongestGap() { return longestGap; }
+        public void setLongestGap(Integer longestGap) { this.longestGap = longestGap; }
         private int longestRun;
         private Integer sameAs;
         private List<LongRun> longRuns = new ArrayList<>();
@@ -237,6 +242,15 @@ public class CoursePackageResponse {
     private Integer packageSize;
     @JsonInclude(JsonInclude.Include.NON_DEFAULT)
     private boolean useCapacities;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Integer maxGapHours;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Integer maxIdleHours;
+
+    public Integer getMaxGapHours() { return maxGapHours; }
+    public void setMaxGapHours(Integer maxGapHours) { this.maxGapHours = maxGapHours; }
+    public Integer getMaxIdleHours() { return maxIdleHours; }
+    public void setMaxIdleHours(Integer maxIdleHours) { this.maxIdleHours = maxIdleHours; }
 
     public boolean isUseCapacities() { return useCapacities; }
     public void setUseCapacities(boolean useCapacities) { this.useCapacities = useCapacities; }

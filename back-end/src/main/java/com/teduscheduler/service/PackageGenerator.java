@@ -16,6 +16,8 @@ public final class PackageGenerator {
     private static final int MERGE_NODE_CAP = 200000;
     private static final int MAX_PASSES = 8;
     private static final double W_LOAD = 3, W_OVER = 8, W_OWN = 4, CAP_BASE = 1e6, CAP_PER_STUDENT = 1e3, EPS = 1e-6;
+    private static final double GAP_BASE = 1e4, GAP_PER_HOUR = 1e3;
+    private static final int GAP_NODE_CAP = 2000000;
 
     private PackageGenerator() {
     }
@@ -70,9 +72,19 @@ public final class PackageGenerator {
         public final boolean mergeSmall;
         public final int packageSize;
 
+        /** Bir günde iki ders arasında en çok bekleme ve haftalık toplam boşluk (saat); -1: sınır yok. */
+        public final int maxGap;
+        public final int maxIdle;
+
         public Options(boolean mergeSmall, int packageSize) {
+            this(mergeSmall, packageSize, -1, -1);
+        }
+
+        public Options(boolean mergeSmall, int packageSize, int maxGap, int maxIdle) {
             this.mergeSmall = mergeSmall;
             this.packageSize = packageSize;
+            this.maxGap = maxGap;
+            this.maxIdle = maxIdle;
         }
     }
 
@@ -205,6 +217,10 @@ public final class PackageGenerator {
         final Domain[] domains;
         final GroupResult out;
         Sec[] witness;
+        /** Sınır içinde boşluklu program aranıp bulunamadı; her paket için yeniden aranmaz. */
+        boolean gapHopeless;
+        /** Grubun tek başına boşluk sınırlarına uyan programı var mı; gerektiğinde hesaplanır. */
+        Found gapAlone;
         /** Yalnız ortak pakette dolu. */
         List<Part> members;
         Shared shared;
@@ -265,12 +281,38 @@ public final class PackageGenerator {
         final int[] load;
         final double ref;
         final int reqL;
+        int maxGap = -1;
+        int maxIdle = -1;
         long nodes;
 
         State(int sections, double ref, int reqL) {
             this.load = new int[sections];
             this.ref = ref;
             this.reqL = reqL;
+        }
+
+        boolean limited() {
+            return maxGap >= 0 || maxIdle >= 0;
+        }
+
+        void limit(int gap, int idle) {
+            maxGap = gap;
+            maxIdle = idle;
+        }
+    }
+
+    /** Yerleştirilmiş ama henüz sonuca yazılmamış plan. */
+    private static final class Plan {
+        final List<Work> works;
+        final List<Pk> pk;
+        final State st;
+        final boolean capped;
+
+        Plan(List<Work> works, List<Pk> pk, State st, boolean capped) {
+            this.works = works;
+            this.pk = pk;
+            this.st = st;
+            this.capped = capped;
         }
     }
 
@@ -281,6 +323,30 @@ public final class PackageGenerator {
 
     public static List<GroupResult> generate(List<Section> sections, List<Group> groups, int reqL,
                                              Map<String, Integer> caps, Options options) {
+        Plan plan = build(sections, groups, reqL, caps, options);
+        // boşluk sınırı yüzünden şube aşımı ya da açıkta kalan paket artmasın
+        if (plan.capped && (options.maxGap >= 0 || options.maxIdle >= 0)) {
+            Plan base = build(sections, groups, reqL, caps,
+                    new Options(options.mergeSmall, options.packageSize));
+            if (worse(plan, base)) {
+                base.st.limit(options.maxGap, options.maxIdle);
+                closeGaps(base);
+                plan = base;
+            }
+        }
+        collect(plan.pk, plan.st);
+
+        List<GroupResult> result = new ArrayList<>();
+        for (Work w : plan.works) {
+            w.out.packages.sort((a, b) -> Integer.compare(a.no, b.no));
+            w.out.unplaced.sort((a, b) -> Integer.compare(a.no, b.no));
+            result.add(w.out);
+        }
+        return result;
+    }
+
+    private static Plan build(List<Section> sections, List<Group> groups, int reqL,
+                              Map<String, Integer> caps, Options options) {
         List<Section> sorted = new ArrayList<>(sections);
         sorted.sort((a, b) -> {
             int c = a.course.compareTo(b.course);
@@ -309,7 +375,7 @@ public final class PackageGenerator {
         }
 
         List<Bin> bins = options.mergeSmall
-                ? merge(works, byCourse, largestCaps(byCourse), options.packageSize) : Collections.<Bin>emptyList();
+                ? merge(works, byCourse, largestCaps(byCourse), options) : Collections.<Bin>emptyList();
         Part[] merged = new Part[works.size()];
         for (Bin bin : bins) {
             for (Part part : bin.parts) merged[part.work.gi] = part;
@@ -330,12 +396,13 @@ public final class PackageGenerator {
         }
         int sharedNo = 0;
         for (Bin bin : bins) {
-            Work w = sharedWork(bin.parts, byCourse, bin.parts.get(0).work.out.limit, ++sharedNo);
+            Work w = sharedWork(bin.parts, byCourse, bin.parts.get(0).work.out.limit, ++sharedNo, null);
             pk.add(new Pk(w, bin.parts.get(0).no, bin.total, combos(w)));
         }
         long total = 0;
         for (Pk p : pk) total += p.size;
         State st = new State(sorted.size(), Math.max(1.0, (double) total / Math.max(1, pk.size())), reqL);
+        st.limit(options.maxGap, options.maxIdle);
 
         // en az seçeneği olan önce yerleşir
         pk.sort((a, b) -> {
@@ -353,15 +420,57 @@ public final class PackageGenerator {
         improve(pk, st);
         // bölümler bölünmesin istendiğinde sınır yüzünden paket çıkarılmaz
         if (!options.mergeSmall) enforceCaps(pk, st);
-        collect(pk, st);
-
-        List<GroupResult> result = new ArrayList<>();
-        for (Work w : works) {
-            w.out.packages.sort((a, b) -> Integer.compare(a.no, b.no));
-            w.out.unplaced.sort((a, b) -> Integer.compare(a.no, b.no));
-            result.add(w.out);
+        boolean capped = false;
+        for (List<Sec> list : byCourse.values()) {
+            for (Sec s : list) capped |= s.cap >= 0;
         }
-        return result;
+        return new Plan(works, pk, st, capped);
+    }
+
+    /** a'da açıkta kalan paket ya da sınırı aşan öğrenci b'dekinden çok mu. */
+    private static boolean worse(Plan a, Plan b) {
+        return unplaced(a) > unplaced(b) || overflow(a) > overflow(b);
+    }
+
+    private static int unplaced(Plan plan) {
+        int count = 0;
+        for (Pk p : plan.pk) {
+            if (p.pick == null) count++;
+        }
+        return count;
+    }
+
+    private static long overflow(Plan plan) {
+        Map<Integer, Integer> over = new HashMap<>();
+        for (Pk p : plan.pk) {
+            if (p.pick == null) continue;
+            for (Sec s : p.pick) {
+                if (s.cap >= 0) over.put(s.id, Math.max(0, plan.st.load[s.id] - s.cap));
+            }
+        }
+        long total = 0;
+        for (int o : over.values()) total += o;
+        return total;
+    }
+
+    // sınırsız plandan başlayıp boşlukları kapatır; hiçbir şubenin aşımı büyümez
+    private static void closeGaps(Plan plan) {
+        State st = plan.st;
+        boolean changed = true;
+        for (int pass = 0; changed && pass < MAX_PASSES && st.nodes < IMPROVE_NODE_BUDGET; pass++) {
+            changed = false;
+            for (Pk p : plan.pk) {
+                if (p.pick == null || gapsFit(p, st)) continue;
+                int[] before = st.load.clone();
+                put(st, p, -1);
+                CheapestSearch b = cheapest(p.work, p.size, st, costNow(p, st), false, before, false);
+                if (b != null) {
+                    p.pick = b.out;
+                    changed = true;
+                }
+                put(st, p, 1);
+            }
+        }
     }
 
     private static Work prepare(int gi, Group g, Map<String, List<Sec>> byCourse, int reqL) {
@@ -438,7 +547,8 @@ public final class PackageGenerator {
 
     /** Yalnız en az iki üyeli kutular döner; ilk üyenin istek sırasıyla, üyeler de istek sırasıyla. */
     private static List<Bin> merge(List<Work> works, Map<String, List<Sec>> byCourse, Map<String, Integer> caps,
-                                   int packageSize) {
+                                   Options options) {
+        int packageSize = options.packageSize;
         List<Bin> bins = new ArrayList<>();
         List<Work> small = new ArrayList<>();
         for (Work w : works) {
@@ -463,7 +573,7 @@ public final class PackageGenerator {
             for (Bin bin : allowed) {
                 List<Part> parts = new ArrayList<>(bin.parts);
                 parts.add(part);
-                if (sharedWork(parts, byCourse, w.out.limit, 0) != null) {
+                if (sharedWork(parts, byCourse, w.out.limit, 0, options) != null) {
                     chosen = bin;
                     break;
                 }
@@ -538,7 +648,8 @@ public final class PackageGenerator {
      * Ortak paketin araması. Her farklı ders kümesine ayrı bir sanal hafta verilir: çakışma ve üst üste
      * sınırı üye bazında tutar, ortak ders herkes için aynı şube olur. Program yoksa null.
      */
-    private static Work sharedWork(List<Part> parts, Map<String, List<Sec>> byCourse, int limit, int sharedNo) {
+    private static Work sharedWork(List<Part> parts, Map<String, List<Sec>> byCourse, int limit, int sharedNo,
+                                   Options gaps) {
         List<Set<String>> sets = new ArrayList<>();
         Set<String> union = new TreeSet<>();
         Set<String> common = new TreeSet<>();
@@ -575,6 +686,7 @@ public final class PackageGenerator {
         Work work = new Work(first.gi, new Group(first.group.key, new ArrayList<>(union), total, 1), domains,
                 new GroupResult(first.group.key, limit));
         if (exists(domains, limit, work, MERGE_NODE_CAP) != Found.FOUND) return null;
+        if (gaps != null && breaksGaps(parts, domains, limit, gaps)) return null;
         work.members = parts;
         work.shared = new Shared(sharedNo, total, new ArrayList<>(common), members);
         return work;
@@ -603,8 +715,9 @@ public final class PackageGenerator {
             pass++;
             for (Pk p : pk) {
                 if (p.pick == null || st.nodes >= IMPROVE_NODE_BUDGET) continue;
+                boolean fine = st.limited() && gapsFit(p, st);
                 put(st, p, -1);
-                CheapestSearch b = cheapest(p.work, p.size, st, costNow(p, st), false);
+                CheapestSearch b = cheapest(p.work, p.size, st, costNow(p, st), false, null, fine);
                 if (b != null) {
                     p.pick = b.out;
                     changed = true;
@@ -695,10 +808,39 @@ public final class PackageGenerator {
         double c = 0;
         int[] day = new int[p.pick[0].mask.length];
         for (Sec s : p.pick) {
-            c += sectionCost(s, st.load[s.id], s.count(p.size), st.ref);
+            c += sectionCost(s, st.load[s.id], s.count(p.size), st);
             add(day, s);
         }
-        return c + scheduleCost(day, p.pick, p.pick.length, st.reqL);
+        return c + scheduleCost(day, p.pick, p.pick.length, st);
+    }
+
+    private static boolean gapsFit(Pk p, State st) {
+        int[] day = new int[p.pick[0].mask.length];
+        for (Sec s : p.pick) add(day, s);
+        return gapExcess(day, st.maxGap, st.maxIdle) == 0;
+    }
+
+    /** Boşluk sınırlarını aşan saat: her uzun boşluk ve her haftanın (7 gün) toplam fazlası. */
+    private static int gapExcess(int[] day, int maxGap, int maxIdle) {
+        if (maxGap < 0 && maxIdle < 0) return 0;
+        int over = 0, idle = 0;
+        for (int d = 0; d < day.length; d++) {
+            if (d % DAYS == 0) idle = 0;
+            int m = day[d];
+            int previousEnd = -1;
+            while (m != 0) {
+                int run = lowestRun(m);
+                if (previousEnd >= 0) {
+                    int gap = Integer.numberOfTrailingZeros(run) - previousEnd;
+                    idle += gap;
+                    if (maxGap >= 0) over += Math.max(0, gap - maxGap);
+                }
+                previousEnd = 32 - Integer.numberOfLeadingZeros(run);
+                m ^= run;
+            }
+            if (d % DAYS == DAYS - 1 && maxIdle >= 0) over += Math.max(0, idle - maxIdle);
+        }
+        return over;
     }
 
     // ---- maske işlemleri (sıcak yol: nesne üretmez) ----
@@ -763,8 +905,10 @@ public final class PackageGenerator {
     }
 
     // programın kendi bedeli: boş saatler + İSTENEN sınırı aşan koşular
-    private static double scheduleCost(int[] day, Sec[] picked, int n, int reqL) {
-        double c = 0;
+    private static double scheduleCost(int[] day, Sec[] picked, int n, State st) {
+        int reqL = st.reqL;
+        int over = gapExcess(day, st.maxGap, st.maxIdle);
+        double c = over > 0 ? GAP_BASE + GAP_PER_HOUR * over : 0;
         for (int d = 0; d < day.length; d++) {
             if (day[d] == 0) continue;
             c += idleCost(day[d]);
@@ -779,7 +923,8 @@ public final class PackageGenerator {
         return c;
     }
 
-    private static double sectionCost(Sec s, int load, int size, double ref) {
+    private static double sectionCost(Sec s, int load, int size, State st) {
+        double ref = st.ref;
         double cost = W_LOAD * (2.0 * load * size + (double) size * size) / (ref * ref);
         if (s.cap >= 0) {
             int before = Math.max(0, load - s.cap);
@@ -832,13 +977,19 @@ public final class PackageGenerator {
         return exists(domains, limit, witnessTarget, EXISTS_NODE_CAP);
     }
 
-    private static Found exists(Domain[] domains, int limit, Work witnessTarget, int nodeCap) {
+    /** Her farklı ders saati için bir şube; en az seçenekli ders önce. */
+    private static Sec[][] representatives(Domain[] domains) {
         Sec[][] dom = new Sec[domains.length][];
         for (int i = 0; i < domains.length; i++) {
             dom[i] = new Sec[domains[i].same.length];
             for (int j = 0; j < dom[i].length; j++) dom[i][j] = domains[i].same[j][0];
         }
         Arrays.sort(dom, (a, b) -> Integer.compare(a.length, b.length));
+        return dom;
+    }
+
+    private static Found exists(Domain[] domains, int limit, Work witnessTarget, int nodeCap) {
+        Sec[][] dom = representatives(domains);
         ExistsSearch search = new ExistsSearch(dom, limit, nodeCap);
         if (search.rec(0)) {
             if (witnessTarget != null) witnessTarget.witness = search.pick.clone();
@@ -854,7 +1005,7 @@ public final class PackageGenerator {
         final double[][] cost;
         final double[] lowerBound;
         final int limit;
-        final int reqL;
+        final State st;
         final int[] day;
         final Sec[] pick;
         final Sec[] out;
@@ -862,11 +1013,11 @@ public final class PackageGenerator {
         boolean found;
         int nodes;
 
-        CheapestSearch(Sec[][] dom, double[][] cost, int limit, int reqL, double bound) {
+        CheapestSearch(Sec[][] dom, double[][] cost, int limit, State st, double bound) {
             this.dom = dom;
             this.cost = cost;
             this.limit = limit;
-            this.reqL = reqL;
+            this.st = st;
             this.best = bound;
             this.day = new int[dom[0][0].mask.length];
             this.pick = new Sec[dom.length];
@@ -877,7 +1028,7 @@ public final class PackageGenerator {
 
         void rec(int i, double soFar) {
             if (i == dom.length) {
-                double c = soFar + scheduleCost(day, pick, dom.length, reqL);
+                double c = soFar + scheduleCost(day, pick, dom.length, st);
                 if (c < best - EPS) {
                     best = c;
                     found = true;
@@ -904,6 +1055,15 @@ public final class PackageGenerator {
      * bound'dan ucuz program yoksa null. hard=true: kontenjanı aşacak şube hiç denenmez.
      */
     private static CheapestSearch cheapest(Work w, int size, State st, double bound, boolean hard) {
+        return cheapest(w, size, st, bound, hard, null, false);
+    }
+
+    /**
+     * ceiling: verilirse hiçbir şube hem sınırını hem bu yükü aşamaz. gapFine: eldeki program boşluk
+     * sınırlarına zaten uyuyor, ikinci arama gerekmez.
+     */
+    private static CheapestSearch cheapest(Work w, int size, State st, double bound, boolean hard,
+                                           int[] ceiling, boolean gapFine) {
         int k = w.domains.length;
         Sec[][] dom = new Sec[k][];
         double[][] cost = new double[k][];
@@ -917,7 +1077,9 @@ public final class PackageGenerator {
                 double bestCost = 0;
                 for (Sec s : group) {
                     if (hard && s.hard && st.load[s.id] + size > s.cap) continue;
-                    double c = sectionCost(s, st.load[s.id], s.count(size), st.ref);
+                    if (ceiling != null && s.cap >= 0
+                            && st.load[s.id] + s.count(size) > Math.max(s.cap, ceiling[s.id])) continue;
+                    double c = sectionCost(s, st.load[s.id], s.count(size), st);
                     if (best == null || c < bestCost - EPS) {
                         best = s;
                         bestCost = c;
@@ -940,9 +1102,155 @@ public final class PackageGenerator {
             dom[i] = n == choice.length ? choice : Arrays.copyOf(choice, n);
             cost[i] = price;
         }
-        CheapestSearch search = new CheapestSearch(dom, cost, w.out.limit, st.reqL, bound);
+        CheapestSearch search = new CheapestSearch(dom, cost, w.out.limit, st, bound);
         search.rec(0, 0);
         st.nodes += search.nodes;
+        // arama yarıda kaldıysa boşluk sınırına uyan program gözden kaçmış olabilir
+        if (st.limited() && !gapFine && !w.gapHopeless && search.nodes >= SEARCH_NODE_CAP
+                && (!search.found || gapExcess(masks(search.out), st.maxGap, st.maxIdle) > 0)) {
+            GapSearch gaps = new GapSearch(dom, cost, w.out.limit, st.maxGap, st.maxIdle, GAP_NODE_CAP);
+            gaps.st = st;
+            // bulunandan pahalısı alınmaz: boşluk kapatmak için şube sınırı aşılmaz
+            gaps.best = search.found ? search.best : bound;
+            gaps.rec(0, 0);
+            st.nodes += gaps.nodes;
+            if (gaps.found) {
+                System.arraycopy(gaps.out, 0, search.out, 0, search.out.length);
+                search.found = true;
+            } else if (!search.found && bound == Double.POSITIVE_INFINITY && !hard) {
+                w.gapHopeless = true;
+            }
+        }
         return search.found ? search : null;
+    }
+
+    private static int[] masks(Sec[] picked) {
+        int[] day = new int[picked[0].mask.length];
+        for (Sec s : picked) add(day, s);
+        return day;
+    }
+
+    // ---- boşluk sınırlarına uyan programlar (derinlik araması) ----
+
+    /** cost null: yalnız var mı; değilse uyanların en ucuzu. */
+    private static final class GapSearch {
+        final Sec[][] dom;
+        final double[][] cost;
+        final double[] lowerBound;
+        final int limit;
+        final int maxGap;
+        final int maxIdle;
+        final int nodeCap;
+        final int[] day;
+        final Sec[] pick;
+        final Sec[] out;
+        State st; // yalnız bedelli aramada
+        double best = Double.POSITIVE_INFINITY;
+        boolean found;
+        boolean capped;
+        int nodes;
+
+        GapSearch(Sec[][] dom, double[][] cost, int limit, int maxGap, int maxIdle, int nodeCap) {
+            this.dom = dom;
+            this.cost = cost;
+            this.limit = limit;
+            this.maxGap = maxGap;
+            this.maxIdle = maxIdle;
+            this.nodeCap = nodeCap;
+            this.day = new int[dom[0][0].mask.length];
+            this.pick = new Sec[dom.length];
+            this.out = new Sec[dom.length];
+            this.lowerBound = new double[dom.length + 1];
+            for (int i = dom.length - 1; cost != null && i >= 0; i--) lowerBound[i] = lowerBound[i + 1] + cost[i][0];
+        }
+
+        void rec(int i, double soFar) {
+            if (i == dom.length) {
+                if (gapExcess(day, maxGap, maxIdle) > 0) return;
+                double c = cost == null ? 0 : soFar + scheduleCost(day, pick, dom.length, st);
+                if (cost == null || c < best - EPS) {
+                    best = c;
+                    found = true;
+                    System.arraycopy(pick, 0, out, 0, pick.length);
+                }
+                return;
+            }
+            for (int j = 0; j < dom[i].length; j++) {
+                if (capped || cost == null && found) return;
+                Sec s = dom[i][j];
+                double c = cost == null ? 0 : cost[i][j];
+                if (cost != null && soFar + c + lowerBound[i + 1] >= best - EPS) break;
+                if (nodes >= nodeCap) {
+                    capped = true;
+                    return;
+                }
+                nodes++;
+                if (overlaps(day, s)) continue;
+                add(day, s);
+                pick[i] = s;
+                if (limitOk(day, pick, i + 1, s, limit) && closable(i + 1)) rec(i + 1, soFar + c);
+                remove(day, s);
+            }
+        }
+
+        // yerleşmemiş dersler fazla boşlukları hâlâ kapatabilir mi (gerekli koşul)
+        private boolean closable(int from) {
+            for (int week = 0; week < day.length; week += DAYS) {
+                int[] free = new int[DAYS];
+                int idle = 0;
+                for (int d = 0; d < DAYS; d++) {
+                    int m = day[week + d];
+                    if (m == 0) continue;
+                    int span = (-1 >>> Integer.numberOfLeadingZeros(m)) & -Integer.lowestOneBit(m);
+                    free[d] = span & ~m;
+                    idle += Integer.bitCount(free[d]);
+                    for (int gaps = free[d]; maxGap >= 0 && gaps != 0; ) {
+                        int run = lowestRun(gaps);
+                        if (Integer.bitCount(run) > maxGap && !fillable(from, week + d, run)) return false;
+                        gaps ^= run;
+                    }
+                }
+                if (maxIdle < 0 || idle <= maxIdle) continue;
+                int fill = 0;
+                for (int i = from; i < dom.length; i++) {
+                    int most = 0;
+                    for (Sec s : dom[i]) {
+                        int hours = 0;
+                        for (int d = 0; d < DAYS; d++) hours += Integer.bitCount(s.mask[week + d] & free[d]);
+                        most = Math.max(most, hours);
+                    }
+                    fill += most;
+                }
+                if (idle - fill > maxIdle) return false;
+            }
+            return true;
+        }
+
+        private boolean fillable(int from, int d, int hours) {
+            for (int i = from; i < dom.length; i++) {
+                for (Sec s : dom[i]) {
+                    if ((s.mask[d] & hours) != 0) return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private static Found gapFree(Domain[] domains, int limit, Options gaps) {
+        Sec[][] dom = representatives(domains);
+        GapSearch search = new GapSearch(dom, null, limit, gaps.maxGap, gaps.maxIdle, MERGE_NODE_CAP);
+        search.rec(0, 0);
+        return search.found ? Found.FOUND : search.capped ? Found.UNKNOWN : Found.NONE;
+    }
+
+    /** Her üye tek başına sınırlara uyabiliyor ama birlikte uyamıyorsa ortak paket kurulmaz. */
+    private static boolean breaksGaps(List<Part> parts, Domain[] combined, int limit, Options gaps) {
+        if (gaps.maxGap < 0 && gaps.maxIdle < 0) return false;
+        for (Part part : parts) {
+            Work w = part.work;
+            if (w.gapAlone == null) w.gapAlone = gapFree(w.domains, w.out.limit, gaps);
+            if (w.gapAlone != Found.FOUND) return false;
+        }
+        return gapFree(combined, limit, gaps) == Found.NONE;
     }
 }

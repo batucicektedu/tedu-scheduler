@@ -97,6 +97,8 @@ public final class PackageAlternatives {
         final int[][] members; // üye → dersleri
         final int[] limits;
         final int[][] sets; // farklı ders kümeleri
+        final int[] maxGap; // üye → izin verilen en uzun boşluk (sınır ya da değişiklikten önceki)
+        final int[] maxIdle;
         int value;
 
         Coh(int courseCount, int memberCount) {
@@ -105,6 +107,8 @@ public final class PackageAlternatives {
             takers = new int[courseCount];
             members = new int[memberCount][];
             limits = new int[memberCount];
+            maxGap = new int[memberCount];
+            maxIdle = new int[memberCount];
             courses = null;
             sets = null;
         }
@@ -114,6 +118,8 @@ public final class PackageAlternatives {
             takers = from.takers;
             members = from.members;
             limits = from.limits;
+            maxGap = from.maxGap;
+            maxIdle = from.maxIdle;
             this.courses = courses;
             this.sets = sets;
         }
@@ -164,6 +170,40 @@ public final class PackageAlternatives {
         final List<Candidate> found = new ArrayList<>();
         final List<Integer> blockers = new ArrayList<>(); // ilk ihlale karışan dersler
         int[][] rest = new int[0][]; // üye → oynatılan ders dışındaki saatleri
+        int gapLimit = -1; // -1: sınır yok
+        int idleLimit = -1;
+
+        /** Üyenin şimdiki programında {en uzun boşluk, toplam boşluk}. */
+        int[] gaps(Coh cohort, int member) {
+            int longest = 0, total = 0;
+            for (int d = 0; d < PackageGenerator.DAYS; d++) {
+                int bits = 0;
+                for (int c : cohort.members[member]) bits |= sections[cohort.sec[c]].mask[d];
+                int previousEnd = -1;
+                while (bits != 0) {
+                    int run = PackageGenerator.lowestRun(bits);
+                    if (previousEnd >= 0) {
+                        int gap = Integer.numberOfTrailingZeros(run) - previousEnd;
+                        longest = Math.max(longest, gap);
+                        total += gap;
+                    }
+                    previousEnd = 32 - Integer.numberOfLeadingZeros(run);
+                    bits ^= run;
+                }
+            }
+            return new int[]{longest, total};
+        }
+
+        /** Hiçbir üyenin boşluk sınırı aşımı değişiklikten öncekinden büyük değil. */
+        boolean gapsOk(Coh cohort) {
+            if (gapLimit < 0 && idleLimit < 0) return true;
+            for (int m = 0; m < cohort.members.length; m++) {
+                int[] now = gaps(cohort, m);
+                if (gapLimit >= 0 && now[0] > cohort.maxGap[m]) return false;
+                if (idleLimit >= 0 && now[1] > cohort.maxIdle[m]) return false;
+            }
+            return true;
+        }
 
         boolean capOk(int course, int section, int before, int after) {
             int cap = courseCap[course];
@@ -308,7 +348,15 @@ public final class PackageAlternatives {
 
     public static List<Scenario> suggest(List<Section> input, List<Cohort> cohorts, int target,
                                          Set<String> requested, Map<String, Integer> caps) {
+        return suggest(input, cohorts, target, requested, caps, -1, -1);
+    }
+
+    public static List<Scenario> suggest(List<Section> input, List<Cohort> cohorts, int target,
+                                         Set<String> requested, Map<String, Integer> caps,
+                                         int maxGap, int maxIdle) {
         Search s = new Search();
+        s.gapLimit = maxGap;
+        s.idleLimit = maxIdle;
         s.sections = input.toArray(new Section[0]);
         Arrays.sort(s.sections, (a, b) -> {
             int c = a.course.compareTo(b.course);
@@ -355,6 +403,11 @@ public final class PackageAlternatives {
             all[k] = prepare(cohorts.get(k), courseCount, courseIndex, sectionIndex);
             for (int c : all[k].courses) s.load[all[k].sec[c]] += all[k].takers[c];
             all[k].value = s.value(all[k]);
+            for (int m = 0; m < all[k].members.length; m++) {
+                int[] now = s.gaps(all[k], m);
+                all[k].maxGap[m] = Math.max(maxGap, now[0]);
+                all[k].maxIdle[m] = Math.max(maxIdle, now[1]);
+            }
         }
 
         // istenen paketin almadığı dersleri değiştiren öneri onun programını değiştirmez
@@ -494,7 +547,7 @@ public final class PackageAlternatives {
             } else if (count != pure && any(wanted, chosen, count)) {
                 // farklı saatlerin hepsi takas edilirse ve ders kümeleri aynıysa yalnız programlar yer değiştirir
                 exchange(a, b, chosen, count);
-                if (s.valid(a) && s.valid(b)) s.found.add(swap(s, a, b, position, chosen, count));
+                if (s.valid(a) && s.valid(b) && s.gapsOk(a) && s.gapsOk(b)) s.found.add(swap(s, a, b, position, chosen, count));
                 exchange(a, b, chosen, count);
             }
             if (count < MAX_SWAP) {
@@ -528,6 +581,7 @@ public final class PackageAlternatives {
         s.findBlockers(cohort);
         // hamle yapmayan tarafın bedeli bütün adaylarda aynı
         Coh still = side == Side.TARGET ? b : a;
+        if (!s.gapsOk(still)) return;
         int stillScore = s.value(still) - still.value;
         Candidate best = null;
         for (int c : s.blockers) {
@@ -537,7 +591,7 @@ public final class PackageAlternatives {
             for (int section : extension.moves(side, side == Side.TARGET ? extension.target : b, c)) {
                 boolean fits = s.probe(cohort, c, section);
                 cohort.sec[c] = section;
-                if (fits
+                if (fits && s.gapsOk(cohort)
                         && !(side == Side.TARGET && sameCourses && sameHours(s, a, extension.otherSec))) {
                     int score = stillScore + s.value(cohort) - cohort.value;
                     // karşı taraftaki hamlelerde hedefin programı aynı: yalnız en iyisi gerekir
@@ -594,7 +648,7 @@ public final class PackageAlternatives {
             int old = a.sec[first];
             for (int x : options[i]) {
                 a.sec[first] = x;
-                if (wanted[first] && s.valid(a)) {
+                if (wanted[first] && s.valid(a) && s.gapsOk(a)) {
                     s.found.add(new Candidate(Type.SOLO, s.value(a) - a.value, position,
                             new int[]{first}, new int[]{x}));
                 }
@@ -604,7 +658,7 @@ public final class PackageAlternatives {
                     int kept = a.sec[second];
                     for (int y : options[j]) {
                         a.sec[second] = y;
-                        if (s.valid(a)) {
+                        if (s.valid(a) && s.gapsOk(a)) {
                             s.found.add(new Candidate(Type.SOLO, s.value(a) - a.value, position,
                                     new int[]{first, second}, new int[]{x, y}));
                         }

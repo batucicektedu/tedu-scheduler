@@ -180,13 +180,17 @@ public class CoursePackageService {
         }
         check(totalPackages <= 300, "Toplam paket sayısı en fazla 300 olabilir.");
         List<PackageGenerator.GroupResult> results = PackageGenerator.generate(input, groups, reqL, caps,
-                new PackageGenerator.Options(merge, packageSize));
+                new PackageGenerator.Options(merge, packageSize,
+                        limit(request.getMaxGapHours()), limit(request.getMaxIdleHours())));
+        boolean gapLimits = request.getMaxGapHours() != null || request.getMaxIdleHours() != null;
 
         CoursePackageResponse response = new CoursePackageResponse();
         response.setSemesterName(semester.getSemesterName());
         response.setMaxConsecutiveHours(reqL);
         response.setTimeWindow(window);
         response.setUseCapacities(useCapacities);
+        response.setMaxGapHours(request.getMaxGapHours());
+        response.setMaxIdleHours(request.getMaxIdleHours());
         if (merge) {
             response.setMergeSmall(true);
             response.setPackageSize(packageSize);
@@ -201,6 +205,9 @@ public class CoursePackageService {
             PackageGenerator.GroupResult r = results.get(i);
             CoursePackageResponse.Group group =
                     toGroup(asked, groups.get(i).packages, r, reqL, dataOf, load, labels, counted);
+            if (gapLimits) {
+                for (CoursePackageResponse.Pack pack : group.getPackages()) addLongestGap(pack);
+            }
             addWindowTexts(group, asked, r, courses);
             if (r.limit > 0 && countNotes.get(i) != null) group.getNotes().add(countNotes.get(i));
             response.getGroups().add(group);
@@ -269,6 +276,7 @@ public class CoursePackageService {
                 "Üst üste ders saati sınırı 1 ile 12 arasında olmalı.");
         CoursePackageTimeWindow window = result.getTimeWindow();
         if (window != null) validate(window);
+        validateGaps(result.getMaxGapHours(), result.getMaxIdleHours());
 
         int semesterId = requireSemester(request.getSemester()).getId();
         check(!codes.isEmpty(), STALE);
@@ -326,7 +334,8 @@ public class CoursePackageService {
         response.setGroupKey(request.getGroupKey());
         response.setPackageNo(request.getPackageNo());
         for (PackageAlternatives.Scenario found : PackageAlternatives.suggest(new ArrayList<>(input.values()),
-                units, target.cohort, new HashSet<>(target.courses), caps)) {
+                units, target.cohort, new HashSet<>(target.courses), caps,
+                limit(result.getMaxGapHours()), limit(result.getMaxIdleHours()))) {
             // paket sırası → yeni şubeler; takasta karşı paket hedefin eskilerini alır
             Map<String, SectionData> mine = new HashMap<>();
             Map<String, SectionData> theirs = new HashMap<>();
@@ -365,6 +374,10 @@ public class CoursePackageService {
                 CoursePackageAlternatives.Change change =
                         change(item, changed.get(item.cohort), result.getMaxConsecutiveHours(), built, dataOf);
                 if (change.getChangedCourses().isEmpty()) continue;
+                if (result.getMaxGapHours() != null || result.getMaxIdleHours() != null) {
+                    addLongestGap(change.getBefore());
+                    addLongestGap(change.getAfter());
+                }
                 change.setTarget(item == target);
                 scenario.getChanges().add(change);
             }
@@ -565,6 +578,36 @@ public class CoursePackageService {
         }
     }
 
+    private static int limit(Integer hours) {
+        return hours == null ? -1 : hours;
+    }
+
+    /** Paketteki en uzun ders arası; saatler gösterilen şubelerden. */
+    private static void addLongestGap(CoursePackageResponse.Pack pack) {
+        int[] day = new int[PackageGenerator.DAYS];
+        for (CoursePackageResponse.Section s : pack.getSections()) {
+            for (CoursePackageResponse.Hour h : s.getHours()) {
+                day[Arrays.asList(DAY_NAMES).indexOf(h.getDay())] |= hourBits(h.getStart(), h.getEnd());
+            }
+        }
+        int longest = 0;
+        for (int m : day) {
+            int previousEnd = -1;
+            while (m != 0) {
+                int run = PackageGenerator.lowestRun(m);
+                if (previousEnd >= 0) longest = Math.max(longest, start(run) - previousEnd);
+                previousEnd = end(run);
+                m ^= run;
+            }
+        }
+        pack.setLongestGap(longest);
+    }
+
+    private static void validateGaps(Integer gap, Integer idle) {
+        check(gap == null || !outside(gap, 0, 12), "Üst üste boşluk sınırı 0 ile 12 saat arasında olmalı.");
+        check(idle == null || !outside(idle, 0, 60), "Haftalık toplam boşluk sınırı 0 ile 60 saat arasında olmalı.");
+    }
+
     private static int parts(int students, int size) {
         return (students + size - 1) / size;
     }
@@ -740,6 +783,7 @@ public class CoursePackageService {
         check(!outside(request.getMaxConsecutiveHours(), 1, 12),
                 "Üst üste ders saati sınırı 1 ile 12 arasında olmalı.");
         if (request.getTimeWindow() != null) validate(request.getTimeWindow());
+        validateGaps(request.getMaxGapHours(), request.getMaxIdleHours());
         List<CoursePackageRequest.Group> groups = request.getGroups();
         check(groups != null && !groups.isEmpty() && groups.size() <= 60, "Grup sayısı 1 ile 60 arasında olmalı.");
 

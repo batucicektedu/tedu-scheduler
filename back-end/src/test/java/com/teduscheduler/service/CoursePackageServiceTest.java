@@ -892,4 +892,123 @@ public class CoursePackageServiceTest {
         assertEquals(Integer.valueOf(20),
                 found.getScenarios().get(0).getSectionUsage().get(0).getSections().get(1).getCapacity());
     }
+
+    // ---- boşluk sınırları ----
+
+    private static CoursePackageRequest gaps(CoursePackageRequest r, Integer gap, Integer idle) {
+        r.setMaxGapHours(gap);
+        r.setMaxIdleHours(idle);
+        return r;
+    }
+
+    /** A pazartesi 9-10; B_01 4 saat sonra, B_02 1 saat sonra. */
+    private void gapData() {
+        data(row("A", 1, "01", "Mo", 9, 10), row("B", 2, "01", "Mo", 15, 15), row("B", 3, "02", "Mo", 12, 12));
+    }
+
+    private static int students(CoursePackageResponse response, String section) {
+        for (CoursePackageResponse.CourseUsage c : response.getSectionUsage()) {
+            for (CoursePackageResponse.SectionLoad s : c.getSections()) {
+                if (s.getSectionCode().equals(section)) return s.getStudents();
+            }
+        }
+        return -1;
+    }
+
+    @Test
+    public void gapLimitValidation() {
+        String gap = "Üst üste boşluk sınırı 0 ile 12 saat arasında olmalı.";
+        String idle = "Haftalık toplam boşluk sınırı 0 ile 60 saat arasında olmalı.";
+        assertEquals(gap, error(gaps(request(group("a", 10, 1, "A")), 13, null)));
+        assertEquals(gap, error(gaps(request(group("a", 10, 1, "A")), -1, null)));
+        assertEquals(idle, error(gaps(request(group("a", 10, 1, "A")), null, 61)));
+        assertEquals(idle, error(gaps(request(group("a", 10, 1, "A")), 12, -1)));
+    }
+
+    @Test
+    public void gapFieldsAreAbsentWithoutLimits() throws Exception {
+        gapData();
+        String json = new com.fasterxml.jackson.databind.ObjectMapper()
+                .writeValueAsString(service.generate(request(group("a", 40, 4, "A", "B"))));
+        assertFalse(json.contains("longestGap"));
+        assertFalse(json.contains("maxGapHours"));
+        assertFalse(json.contains("maxIdleHours"));
+    }
+
+    @Test
+    public void gapAndIdleLimitsSteerTheSections() {
+        gapData();
+        CoursePackageResponse plain = service.generate(request(group("a", 40, 4, "A", "B")));
+        assertTrue(students(plain, "B_01") > 0);
+        for (CoursePackageRequest r : Arrays.asList(gaps(request(group("a", 40, 4, "A", "B")), 1, null),
+                gaps(request(group("a", 40, 4, "A", "B")), null, 1))) {
+            CoursePackageResponse response = service.generate(r);
+            assertEquals(40, students(response, "B_02"));
+            assertEquals(r.getMaxGapHours(), response.getMaxGapHours());
+            assertEquals(r.getMaxIdleHours(), response.getMaxIdleHours());
+            for (CoursePackageResponse.Pack p : response.getGroups().get(0).getPackages()) {
+                assertEquals(Integer.valueOf(1), p.getLongestGap());
+            }
+        }
+    }
+
+    @Test
+    public void unreachableGapLimitStillPlacesEveryPackage() {
+        data(row("A", 1, "01", "Mo", 9, 10), row("B", 2, "01", "Mo", 15, 15));
+        CoursePackageResponse.Group g = service
+                .generate(gaps(request(group("a", 20, 2, "A", "B")), 0, 0)).getGroups().get(0);
+        assertEquals("OK", g.getStatus());
+        assertEquals(2, g.getPackages().size());
+        assertEquals(0, g.getUnplacedPackages());
+        assertEquals(Integer.valueOf(4), g.getPackages().get(0).getLongestGap());
+    }
+
+    @Test
+    public void gapLimitNeverOverfillsASection() {
+        gapData();
+        capacities("B_02", 10);
+        CoursePackageResponse response =
+                service.generate(capped(gaps(request(group("a", 40, 4, "A", "B")), 1, null)));
+        assertEquals(10, students(response, "B_02"));
+        assertEquals(30, students(response, "B_01"));
+
+        CoursePackageRequest typed = gaps(request(group("a", 40, 4, "A", "B")), 1, null);
+        typed.setSectionCaps(Collections.singletonMap("B", 20));
+        response = service.generate(typed);
+        assertEquals(20, students(response, "B_02"));
+        assertEquals(0, response.getGroups().get(0).getUnplacedPackages());
+    }
+
+    @Test
+    public void departmentsAreNotMergedWhenOnlyTheSharedPackageHasAGap() {
+        // "a" boşluksuz olmak için A_01'i, "b" A_02'yi ister
+        data(row("A", 1, "01", "Mo", 9, 9), row("A", 2, "02", "Tu", 9, 9),
+                row("B", 3, "01", "Tu", 12, 12), row("C", 4, "01", "Mo", 12, 12));
+        CoursePackageRequest r = merging(25, auto("a", 14, "A", "B"), auto("b", 10, "A", "C"));
+        assertNotNull(service.generate(r).getGroups().get(0).getPackages().get(0).getShared());
+
+        CoursePackageResponse response = service.generate(gaps(r, 0, null));
+        for (CoursePackageResponse.Group g : response.getGroups()) {
+            assertNull(g.getPackages().get(0).getShared());
+            assertEquals(Integer.valueOf(0), g.getPackages().get(0).getLongestGap());
+        }
+    }
+
+    @Test
+    public void alternativesDoNotWorsenAGapAndShowTheLongestOne() {
+        data(row("A", 1, "01", "Mo", 9, 9), row("A", 2, "02", "Mo", 14, 14), row("A", 3, "03", "Mo", 11, 11),
+                row("B", 4, "01", "Mo", 10, 10));
+        CoursePackageResponse result = service.generate(gaps(request(group("a", 10, 1, "A", "B")), 1, null));
+        CoursePackageAlternatives found = service.alternatives(alternativesFor("a", 1, result));
+        assertEquals(1, found.getScenarios().size());
+        CoursePackageAlternatives.Change change = found.getScenarios().get(0).getChanges().get(0);
+        assertEquals("A_03", codesOf(change.getAfter()).get(0));
+        assertEquals(Integer.valueOf(0), change.getBefore().getLongestGap());
+        assertEquals(Integer.valueOf(0), change.getAfter().getLongestGap());
+
+        result.setMaxGapHours(null);
+        found = service.alternatives(alternativesFor("a", 1, result));
+        assertEquals(2, found.getScenarios().size());
+        assertNull(found.getScenarios().get(0).getChanges().get(0).getAfter().getLongestGap());
+    }
 }
