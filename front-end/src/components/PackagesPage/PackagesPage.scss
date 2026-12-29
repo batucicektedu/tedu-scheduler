@@ -120,6 +120,16 @@
   }
 
   .result-alert { margin: 8px 0; }
+
+  .capacity-block { min-width: 0; margin-bottom: 16px; }
+  .capacity-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin-bottom: 8px;
+  }
+  .capacity-status { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   .results-title:focus { outline: none; }
   .results-title:focus-visible { outline: 2px solid #1a56a0; }
   .result-tabs { border-bottom: 1px solid #e0e0e0; margin-top: 12px; }
@@ -319,7 +329,33 @@
     border-color: #1a56a0;
     .MuiChip-icon { color: #fff; }
   }
+  .usage-overcap {
+    font-weight: 700;
+    color: #fff;
+    background: #b23c00;
+    border-color: #b23c00;
+    .MuiChip-icon { color: #fff; }
+  }
   .cap-field { width: 120px; }
+  .cap-field.has-capacity {
+    width: 140px;
+    input::placeholder { font-size: 0.85rem; }
+  }
+
+  // Diyalog .students-page dışında olduğundan form ve özet düzeni burada.
+  &.capacity-dialog {
+    .import-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin: 12px 0;
+    }
+    .summary-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+    .import-summary { margin-top: 12px; }
+    .capacity-file { max-width: 100%; }
+    .capacity-list { margin: 4px 0; padding-left: 18px; font-size: 0.875rem; overflow-wrap: anywhere; }
+  }
 
   @media (max-width: 599px) {
     .section-card { padding: 12px; }
@@ -343,6 +379,11 @@
     .usage-table .MuiTableCell-root { padding: 6px 4px; }
     .usage-chips { min-width: 120px; }
     .cap-field { width: 90px; }
+    .cap-field.has-capacity {
+      width: 112px;
+      input { padding-left: 8px; padding-right: 8px; }
+      input::placeholder { font-size: 0.75rem; }
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -89,7 +89,7 @@ const CourseAdder = ({ courses, chosen, onPick }) => {
 }
 
 const GroupRow = memo(({
-    row, plan, detail, courses, offered, groupSize, mergeSmall, capped, tried, onChange, onRemove, onRetryDetail,
+    row, plan, detail, courses, offered, groupSize, mergeSmall, capped, capacities, tried, onChange, onRemove, onRetryDetail,
 }) => {
     const key = rowKey(row)
     const data = detail && detail.data
@@ -109,6 +109,7 @@ const GroupRow = memo(({
             ? "tek paket, başka bölümlerle birleşebilir"
             : `${count} paket, paket başına en çok ${groupSize} öğrenci`
         if (capped) countText += " (şube sınırı daha çok paket gerektirebilir)"
+        else if (capacities) countText += " (şube kapasitesi daha çok paket gerektirebilir)"
     }
 
     return (
@@ -183,7 +184,7 @@ const GroupRow = memo(({
 const PackageGroups = ({
     plansStatus, onRetryPlans, plans, coursesStatus, onRetryCourses, courses, offered, defaultTermValue,
     rows, details, groupSize, mergeSmall, tried, onAdd, onChange, onRemove, onRetryDetail,
-    onGenerate, generating, disabled, reason, error, capsNote, onClearCaps,
+    onGenerate, generating, disabled, reason, error, capsNote, onClearCaps, capacities,
 }) => {
     const errorRef = useRef(null)
     useEffect(() => { if (error) scrollToElement(errorRef.current) }, [error])
@@ -226,7 +227,7 @@ const PackageGroups = ({
                 {rows.map(row => byId[row.planId] && (
                     <GroupRow key={rowKey(row)} row={row} plan={byId[row.planId]} detail={details[row.planId]}
                               courses={courses} offered={offered} groupSize={groupSize} mergeSmall={mergeSmall}
-                              capped={!!capsNote} tried={tried}
+                              capped={!!capsNote} capacities={capacities} tried={tried}
                               onChange={onChange} onRemove={onRemove} onRetryDetail={onRetryDetail}/>
                 ))}
             </div>

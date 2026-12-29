@@ -9,17 +9,19 @@ import PackageCard from "./PackageCard";
 import AlternativesDialog from "./AlternativesDialog";
 import SectionUsageTable from "./SectionUsageTable";
 import {
-    cardMinWidth, courseColors, gridRange, isFailed, membersText, prefersReducedMotion, sharedPackages, summaryCounts,
+    cardMinWidth, courseColors, gridRange, isFailed, membersText, overCapacity, prefersReducedMotion, sharedPackages,
+    summaryCounts,
 } from "./packagesUtils";
 
-const GroupBody = ({ group, timeWindow, onSuggest, suggestBlocked }) => {
+const GroupBody = ({ group, overflow, timeWindow, onSuggest, suggestBlocked }) => {
     const range = useMemo(() => gridRange(group.packages), [group])
     const colors = useMemo(() => courseColors(group.packages), [group])
+    const messages = [...(group.messages || []), ...(overflow ? [overflow] : [])]
     return (
         <div className="group-body">
-            {group.messages && group.messages.length > 0 && (
+            {messages.length > 0 && (
                 <Alert severity={isFailed(group) ? "error" : "warning"}>
-                    {group.messages.map((m, i) => <div key={i}>{m}</div>)}
+                    {messages.map((m, i) => <div key={i}>{m}</div>)}
                 </Alert>
             )}
             {group.notes && group.notes.length > 0 && (
@@ -38,7 +40,7 @@ const GroupBody = ({ group, timeWindow, onSuggest, suggestBlocked }) => {
     )
 }
 
-const GroupAccordion = memo(({ group, expanded, onToggle, timeWindow, onSuggest, suggestBlocked }) => (
+const GroupAccordion = memo(({ group, overflow, expanded, onToggle, timeWindow, onSuggest, suggestBlocked }) => (
     <Accordion variant="outlined" expanded={expanded} TransitionProps={{ unmountOnExit: true }}
                onChange={(e, open) => onToggle(group.key, open)}>
         <AccordionSummary expandIcon={<ExpandMore/>}>
@@ -56,7 +58,8 @@ const GroupAccordion = memo(({ group, expanded, onToggle, timeWindow, onSuggest,
             </div>
         </AccordionSummary>
         <AccordionDetails>
-            <GroupBody group={group} timeWindow={timeWindow} onSuggest={onSuggest} suggestBlocked={suggestBlocked}/>
+            <GroupBody group={group} overflow={overflow} timeWindow={timeWindow} onSuggest={onSuggest}
+                       suggestBlocked={suggestBlocked}/>
         </AccordionDetails>
     </Accordion>
 ))
@@ -81,8 +84,6 @@ const SharedList = ({ list }) => (
         </div>
     </div>
 )
-
-const hasMessages = (g) => !!(g.messages && g.messages.length > 0)
 
 // runId her başarılı üretimde artar: başlığa kaydırılır ve süzgeçler sıfırlanır.
 const PackageResults = ({
@@ -109,6 +110,10 @@ const PackageResults = ({
 
     const sum = useMemo(() => summaryCounts(result), [result])
     const shared = useMemo(() => sharedPackages(result), [result])
+    // Kullanım satırlarından hesaplanır: öneri uygulanınca ya da geri alınınca güncel kalır.
+    const overflows = useMemo(
+        () => new Map(result.groups.map(g => [g.key, overCapacity(result, g)])), [result])
+    const hasMessages = (g) => !!((g.messages && g.messages.length > 0) || overflows.get(g.key))
     const anyWarnings = result.groups.some(hasMessages)
     // Yeni sonuçta süzgeç sıfırlanmadan önceki çizimde eski anahtar kalabilir.
     const selected = result.groups.some(g => g.key === filter) ? filter : "all"
@@ -187,7 +192,7 @@ const PackageResults = ({
                     </div>
                     {shown.length === 0 && <Typography className="muted">Süzgece uyan program yok.</Typography>}
                     {shown.map((g, i) => (
-                        <GroupAccordion key={g.key} group={g} onToggle={toggle} timeWindow={result.timeWindow}
+                        <GroupAccordion key={g.key} group={g} overflow={overflows.get(g.key)} onToggle={toggle} timeWindow={result.timeWindow}
                                         onSuggest={setSuggestFor} suggestBlocked={suggestBlocked}
                                         expanded={open[g.key] !== undefined ? open[g.key] : shown.length <= 3 || i === 0}/>
                     ))}

@@ -160,7 +160,9 @@ export const courseMatches = (course, query) => {
 }
 
 // rows: [{key, label, students, packageCount (yazılan, "" = otomatik), codes}]
-export const buildRequest = ({ semesterKey: semester, limit, groupSize, rows, caps, timeWindow, mergeSmall }) => {
+export const buildRequest = ({
+    semesterKey: semester, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities,
+}) => {
     const used = new Set()
     const groups = rows.map(r => {
         r.codes.forEach(c => used.add(c))
@@ -179,7 +181,8 @@ export const buildRequest = ({ semesterKey: semester, limit, groupSize, rows, ca
         if (n && used.has(code)) sectionCaps[code] = n
     })
     const merge = mergeSmall ? { mergeSmall: true, packageSize: toInt(groupSize) } : {}
-    return { semester, maxConsecutiveHours: toInt(limit), groups, sectionCaps, timeWindow, ...merge }
+    const stored = useCapacities ? { useCapacities: true } : {}
+    return { semester, maxConsecutiveHours: toInt(limit), groups, sectionCaps, timeWindow, ...merge, ...stored }
 }
 
 // "ENG 101 en çok 30, LIBE 110 en çok 60" ya da boş.
@@ -187,7 +190,9 @@ export const capsText = (sectionCaps) =>
     Object.keys(sectionCaps || {}).map(code => `${code} en çok ${sectionCaps[code]}`).join(", ")
 
 // "Ayarlar değişti" uyarısı için girdilerin özeti.
-export const inputSignature = (request, groupSize) => JSON.stringify([request, toInt(groupSize)])
+// Kapasite kullanılıyorsa yeni yükleme (updatedAt) de sonucu eskitir.
+export const inputSignature = (request, groupSize, capacityStamp) => JSON.stringify(
+    request.useCapacities ? [request, toInt(groupSize), capacityStamp] : [request, toInt(groupSize)])
 
 export const rowProblems = (row, codes, groupSize) => {
     const problems = {}
@@ -420,6 +425,7 @@ export const parseStorage = (raw) => {
         caps,
         timeWindow: normalizeWindow(data.timeWindow),
         mergeSmall: data.mergeSmall === true,
+        useCapacities: data.useCapacities !== false,
     }
 }
 
@@ -451,6 +457,80 @@ export const markSame = (packages) => {
     })
 }
 
+const hasNumber = (value) => typeof value === "number"
+
+// Yeni kullanım satırında eksik kalan kapasiteler eski satırdan alınır.
+const keepCapacities = (before, after) => {
+    const known = new Map((before.sections || []).filter(s => hasNumber(s.capacity))
+        .map(s => [s.sectionCode, s.capacity]))
+    const lost = (s) => !hasNumber(s.capacity) && known.has(s.sectionCode)
+    if (!(after.sections || []).some(lost)) return after
+    return { ...after, sections: after.sections.map(s => (lost(s) ? { ...s, capacity: known.get(s.sectionCode) } : s)) }
+}
+
+// Kayıtlı kapasite; yazılan sınır (row.cap) varsa onun yerine geçer.
+export const isOverCapacity = (row, section) =>
+    !(row.cap > 0) && hasNumber(section.capacity) && section.students > section.capacity
+
+// Grubun kullandığı, kapasitesi aşılan şubeler için uyarı; yoksa boş.
+export const overCapacity = (result, group) => {
+    const used = new Set()
+    ;(group.packages || []).forEach(p => p.sections.forEach(s => used.add(s.sectionCode)))
+    const over = []
+    ;(result.sectionUsage || []).forEach(row => (row.sections || []).forEach(s => {
+        if (used.has(s.sectionCode) && isOverCapacity(row, s)) {
+            over.push(`${s.sectionCode} (${s.students} öğrenci, kapasite ${s.capacity})`)
+        }
+    }))
+    if (!over.length) return ""
+    const merged = result.mergeSmall ? " Bölüm bölünmesin diye paket sayısı artırılmadı." : ""
+    return `Şube kapasitesi aşıldı: ${over.join(", ")}.${merged}`
+}
+
+export const capacityPlaceholder = (sections) => {
+    const list = (sections || []).map(s => s.capacity).filter(hasNumber)
+    if (!list.length) return "sınırsız"
+    const low = Math.min(...list)
+    const high = Math.max(...list)
+    return low === high ? `kapasite ${low}` : `kapasite ${low}–${high}`
+}
+
+export const usageLabel = (s) => {
+    const number = sectionNumber(s.sectionCode)
+    if (!hasNumber(s.capacity)) {
+        return `${number} · ${s.students > 0 ? `${s.students} öğrenci` : s.outsideWindow ? "saat dışı" : "boş"}`
+    }
+    if (s.students > 0) return `${number} · ${s.students}/${s.capacity} öğrenci`
+    return `${number} · 0/${s.capacity}${s.outsideWindow ? " · saat dışı" : ""}`
+}
+
+// "761 şube · dosya.xlsx · 29.12.2026"; tarih, saat diliminden etkilenmesin diye yazıdan alınır.
+export const capacityStatusText = (status) => {
+    if (!status || !(status.count > 0)) return "Bu dönem için kapasite yüklenmedi."
+    const date = /^(\d{4})-(\d{2})-(\d{2})/.exec(status.updatedAt || "")
+    return [`${status.count} şube`, status.fileName, date && `${date[3]}.${date[2]}.${date[1]}`]
+        .filter(Boolean).join(" · ")
+}
+
+export const isExcelName = (name) => /\.xlsx?$/i.test(name || "")
+
+const SHOWN = 10
+
+// İçe aktarma yanıtındaki listeler; boş olanlar atlanır, her biri ilk 10 satırla.
+export const capacityLists = (data) => [
+    ["Dönemde olmayan şubeler", data.unknown, code => code],
+    ["Dosyada kapasitesi olmayan şubeler", data.missing, code => code],
+    ["Atlanan satırlar", data.skipped,
+        s => `${s.section}: ${[s.value, s.reason && `(${s.reason})`].filter(Boolean).join(" ")}`],
+    ["Farklı kapasiteyle yinelenen şubeler", data.duplicates,
+        d => `${d.section}: ${(d.values || []).join(", ")}; ${d.used} kullanıldı`],
+].filter(([, list]) => list && list.length)
+    .map(([title, list, text]) => ({
+        title: `${title} (${list.length})`,
+        lines: list.slice(0, SHOWN).map(text),
+        more: Math.max(list.length - SHOWN, 0),
+    }))
+
 // Öneriyi sonuca işler; girdiyi değiştirmez, dokunulmayan gruplar aynı nesne kalır.
 export const applyScenario = (result, scenario) => {
     const groups = result.groups.map(g => {
@@ -463,7 +543,10 @@ export const applyScenario = (result, scenario) => {
         return { ...g, packages: markSame(packages) }
     })
     const rows = new Map((scenario.sectionUsage || []).map(r => [r.courseCode, r]))
-    const sectionUsage = (result.sectionUsage || []).map(r => rows.get(r.courseCode) || r)
+    const sectionUsage = (result.sectionUsage || []).map(r => {
+        const next = rows.get(r.courseCode)
+        return next ? keepCapacities(r, next) : r
+    })
     return { ...result, groups, sectionUsage }
 }
 

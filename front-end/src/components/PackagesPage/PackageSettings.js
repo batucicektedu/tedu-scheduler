@@ -5,8 +5,9 @@ import {
 } from "@material-ui/core";
 import { Alert } from "@material-ui/lab";
 import { Cancel } from "@material-ui/icons";
+import CapacityImport from "./CapacityImport";
 import {
-    addBlocked, blockText, clockText, DAY_LABELS, DAY_NAMES, DAY_ORDER, inRange, MAX_HOUR, MIN_HOUR, removeBlocked,
+    addBlocked, blockText, capacityStatusText, clockText, DAY_LABELS, DAY_NAMES, DAY_ORDER, inRange, MAX_HOUR, MIN_HOUR, removeBlocked,
     semesterKey, toggleDay, windowProblem,
 } from "./packagesUtils";
 
@@ -89,9 +90,49 @@ const TimeWindow = ({ value, onChange }) => {
     )
 }
 
+// capacity: { status: "idle" | "loading" | "ok" | "error", data }
+const Capacities = ({ semester, capacity, onRetry, use, onUse, onSaved }) => {
+    const [open, setOpen] = useState(false)
+    return (
+        <div className="capacity-block">
+            <Typography variant="subtitle1" component="h3" className="window-title">Şube kapasiteleri</Typography>
+            <div className="capacity-row">
+                <FormControlLabel label="Şube kapasitelerini kullan"
+                                  control={<Switch color="primary" checked={use}
+                                                   inputProps={{ "aria-describedby": "packages-capacity-help" }}
+                                                   onChange={e => onUse(e.target.checked)}/>}/>
+                {capacity.status === "loading" && (
+                    <CircularProgress size={20} aria-label="Kapasite bilgisi yükleniyor"/>
+                )}
+                {capacity.status === "ok" && (
+                    <Typography variant="body2" className="capacity-status">
+                        {capacityStatusText(capacity.data)}
+                    </Typography>
+                )}
+                <Button variant="outlined" color="primary" disabled={semester === null}
+                        onClick={() => setOpen(true)}>
+                    Açılan Dersler dosyası yükle
+                </Button>
+            </div>
+            {capacity.status === "error" && (
+                <Alert severity="warning" role="alert"
+                       action={<Button color="inherit" size="small" onClick={onRetry}>Yeniden dene</Button>}>
+                    Kapasite bilgisi alınamadı.
+                </Alert>
+            )}
+            <Typography variant="body2" className="muted" id="packages-capacity-help">
+                Bir şubeye kapasitesinden çok öğrenci konmamaya çalışılır; zorunlu aşımlar yazılır. 'Şube kullanımı'na
+                yazdığınız sınır kapasitenin yerine geçer.
+            </Typography>
+            {open && <CapacityImport semester={semester} onClose={() => setOpen(false)} onSaved={onSaved}/>}
+        </div>
+    )
+}
+
 const PackageSettings = ({
     status, onRetry, semesters, selectedKey, onSemester, limit, onLimit, groupSize, onGroupSize,
     timeWindow, onTimeWindow, mergeSmall, onMergeSmall,
+    capacity, onRetryCapacity, useCapacities, onUseCapacities, onCapacitySaved,
 }) => {
     const badLimit = !inRange(limit, 1, 12)
     const badSize = !inRange(groupSize, 1, 5000)
@@ -142,6 +183,8 @@ const PackageSettings = ({
                     bölümler, derslerinin en az yarısı ortak olan bölümlerle aynı pakete konur.
                 </Typography>
             </div>
+            <Capacities semester={selectedKey} capacity={capacity} onRetry={onRetryCapacity}
+                        use={useCapacities} onUse={onUseCapacities} onSaved={onCapacitySaved}/>
             <TimeWindow value={timeWindow} onChange={onTimeWindow}/>
         </Paper>
     )

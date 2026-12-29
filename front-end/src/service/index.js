@@ -6,6 +6,7 @@ import * as CourseService from "./CourseService"
 import * as StudentService from "./StudentService"
 import * as CoursePlanService from "./CoursePlanService"
 import * as CoursePackageService from "./CoursePackageService"
+import * as SectionCapacityService from "./SectionCapacityService"
 
 const api = axios.create({
     baseURL: config.default.BACKEND_URL,
@@ -17,4 +18,4 @@ const api = axios.create({
 
 export default api
 
-export { TimetableService, SemesterService, CourseService, StudentService, CoursePlanService, CoursePackageService }
+export { TimetableService, SemesterService, CourseService, StudentService, CoursePlanService, CoursePackageService, SectionCapacityService }

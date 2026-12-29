@@ -5,6 +5,7 @@ import {
     rowCourses, rowProblems, summaryCounts, swapCourse,
     addBlocked, blockText, clockText, DEFAULT_WINDOW, isAllowed, normalizeWindow, removeBlocked, toggleDay,
     windowProblem, sharedPackages,
+    capacityLists, capacityPlaceholder, capacityStatusText, isExcelName, overCapacity, usageLabel,
     applyScenario, changeLines, markSame, metricChanges, scenarioPacks, scenarioTitle,
 } from "./packagesUtils"
 
@@ -334,4 +335,75 @@ test("değişen ders satırı ve ölçüler", () => {
     expect(metricChanges(before, after).map(m => [m.from, m.to, m.trend]))
         .toEqual([[3, 2, "better"], [4, 6, "worse"], [2, 2, "same"]])
     expect(scenarioPacks({ changes: [entry] })).toEqual([before, after])
+})
+
+const usageRow = (cap, ...sections) => ({ courseCode: "ENG 101", courseName: "English", cap, sections })
+const usage = (no, students, capacity, extra = {}) =>
+    ({ sectionCode: `ENG 101_${no}`, students, packages: 1, capacity, ...extra })
+
+test("kapasite: istek bayrağı ve özet yalnız kullanılırken değişir", () => {
+    const input = { semesterKey: "2026-001", limit: "3", groupSize: "25", rows: [], caps: {} }
+    const off = buildRequest(input)
+    expect("useCapacities" in buildRequest({ ...input, useCapacities: false })).toBe(false)
+    expect(inputSignature(off, "25", "2026-12-29T10:00:00")).toBe(JSON.stringify([off, 25]))
+    const on = buildRequest({ ...input, useCapacities: true })
+    expect(on.useCapacities).toBe(true)
+    expect(inputSignature(on, "25", "2026-12-29T10:00:00"))
+        .not.toBe(inputSignature(on, "25", "2026-12-29T11:00:00"))
+})
+
+test("kapasite seçimi kayıtta yoksa açıktır", () => {
+    expect(parseStorage("{}").useCapacities).toBe(true)
+    expect(parseStorage('{"useCapacities":false}').useCapacities).toBe(false)
+})
+
+test("kapasite yazıları", () => {
+    expect(capacityPlaceholder([{ capacity: 26 }, {}, { capacity: 25 }])).toBe("kapasite 25–26")
+    expect(capacityPlaceholder([{ capacity: 60 }, { capacity: 60 }])).toBe("kapasite 60")
+    expect(capacityPlaceholder([{}])).toBe("sınırsız")
+    expect(usageLabel(usage("03", 22, 25))).toBe("03 · 22/25 öğrenci")
+    expect(usageLabel(usage("03", 0, 25))).toBe("03 · 0/25")
+    expect(usageLabel(usage("03", 0, 25, { outsideWindow: true }))).toBe("03 · 0/25 · saat dışı")
+    expect(usageLabel(usage("03", 0))).toBe("03 · boş")
+    expect(capacityStatusText({ count: 761, fileName: "Açılan Dersler (2).xlsx", updatedAt: "2026-12-29T23:59:00" }))
+        .toBe("761 şube · Açılan Dersler (2).xlsx · 29.12.2026")
+    expect(capacityStatusText({ count: 0 })).toBe("Bu dönem için kapasite yüklenmedi.")
+    expect(capacityStatusText({ count: 3 })).toBe("3 şube")
+    expect(["a.xlsx", "a.XLS"].every(isExcelName)).toBe(true)
+    expect(["a.csv", "xls", undefined].some(isExcelName)).toBe(false)
+})
+
+test("kapasite aşımı: yalnız grubun şubeleri, yazılan sınır yerine geçer", () => {
+    const group = { key: "a", packages: [pack(1, [section("ENG 101", "03"), section("ENG 101", "04")])] }
+    const rows = usageRow(undefined, usage("03", 31, 25), usage("04", 25, 25), usage("05", 40, 25))
+    const result = { sectionUsage: [rows] }
+    const text = "Şube kapasitesi aşıldı: ENG 101_03 (31 öğrenci, kapasite 25)."
+    expect(overCapacity(result, group)).toBe(text)
+    expect(overCapacity({ ...result, mergeSmall: true }, group))
+        .toBe(`${text} Bölüm bölünmesin diye paket sayısı artırılmadı.`)
+    expect(overCapacity({ sectionUsage: [{ ...rows, cap: 40 }] }, group)).toBe("")
+    expect([0, null].map(cap => overCapacity({ sectionUsage: [{ ...rows, cap }] }, group))).toEqual([text, text])
+    expect(overCapacity({ sectionUsage: [usageRow(undefined, usage("03", 31))] }, group)).toBe("")
+    expect(overCapacity({}, group)).toBe("")
+})
+
+test("öneri uygulanınca kullanım satırındaki kapasiteler kalır", () => {
+    const result = { groups: [], sectionUsage: [usageRow(undefined, usage("03", 31, 25))] }
+    const next = applyScenario(result, { changes: [], sectionUsage: [usageRow(undefined, usage("03", 20))] })
+    expect(next.sectionUsage[0].sections[0]).toMatchObject({ students: 20, capacity: 25 })
+})
+
+test("içe aktarma listeleri ilk 10 satırı gösterir", () => {
+    const lists = capacityLists({
+        unknown: Array.from({ length: 12 }, (v, i) => `A ${i}`), missing: [],
+        skipped: [{ section: "B_01", value: "0", reason: "sıfır" }],
+        duplicates: [{ section: "C_01", values: [20, 25], used: 20 }],
+    })
+    expect(lists.map(l => [l.title, l.lines.length, l.more])).toEqual([
+        ["Dönemde olmayan şubeler (12)", 10, 2], ["Atlanan satırlar (1)", 1, 0],
+        ["Farklı kapasiteyle yinelenen şubeler (1)", 1, 0],
+    ])
+    expect(lists[1].lines).toEqual(["B_01: 0 (sıfır)"])
+    expect(lists[2].lines).toEqual(["C_01: 20, 25; 20 kullanıldı"])
+    expect(capacityLists({})).toEqual([])
 })

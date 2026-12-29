@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Typography } from "@material-ui/core";
-import { CoursePackageService, CoursePlanService, SemesterService } from "../../service";
+import { CoursePackageService, CoursePlanService, SectionCapacityService, SemesterService } from "../../service";
 import PageNav from "../PageNav/PageNav";
 import PackageSettings from "./PackageSettings";
 import PackageGroups from "./PackageGroups";
@@ -54,6 +54,29 @@ const useList = (load) => {
     return [stale ? (load ? "loading" : "idle") : state.status, stale ? EMPTY : state.data, retry]
 }
 
+const IDLE = { status: "idle", data: null }
+const LOADING = { status: "loading", data: null }
+
+// Dönemin kapasite durumu. Aynı dönem yeniden okunurken eski bilgi ekranda kalır.
+const useCapacityStatus = (semester) => {
+    const [state, setState] = useState({ semester: null, ...IDLE })
+    const [attempt, setAttempt] = useState(0)
+    useEffect(() => {
+        if (semester === null) return
+        let ignored = false
+        const set = (status, data) => { if (!ignored) setState({ semester, status, data }) }
+        setState(s => (s.semester === semester && s.status === "ok" ? s : { semester, ...LOADING }))
+        SectionCapacityService.getSectionCapacities(semester)
+            .then(r => (r.data && typeof r.data === "object" ? set("ok", r.data) : set("error", null)))
+            .catch(() => set("error", null))
+        return () => { ignored = true }
+    }, [semester, attempt])
+    const reload = useCallback(() => setAttempt(a => a + 1), [])
+    // Başka döneme ait bilgi kullanılmaz.
+    const current = state.semester === semester ? state : semester === null ? IDLE : LOADING
+    return [current, reload]
+}
+
 const readBlobText = (blob) => new Promise(resolve => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result || ""))
@@ -86,6 +109,7 @@ const PackagesPage = () => {
     const [caps, setCaps] = useState(saved ? saved.caps : {})
     const [timeWindow, setTimeWindow] = useState(saved ? saved.timeWindow : DEFAULT_WINDOW)
     const [mergeSmall, setMergeSmall] = useState(saved ? saved.mergeSmall : false)
+    const [useCapacities, setUseCapacities] = useState(saved ? saved.useCapacities : true)
     const [details, setDetails] = useState({})
     const requested = useRef(new Set())
 
@@ -94,6 +118,9 @@ const PackagesPage = () => {
         [selectedKey])
     const [coursesStatus, courses, retryCourses] = useList(loadCourses)
     const offered = useMemo(() => (coursesStatus === "ok" ? offeredMap(courses) : null), [coursesStatus, courses])
+    const [capacity, reloadCapacity] = useCapacityStatus(selectedKey)
+    const capacitiesOn = useCapacities && !!capacity.data && capacity.data.count > 0
+    const capacityStamp = capacitiesOn ? capacity.data.updatedAt : undefined
 
     // semester: sonucun üretildiği dönem; history: uygulanan önerilerden önceki sonuçlar.
     const [run, setRun] = useState({ result: null, signature: "", id: 0, semester: null, history: EMPTY })
@@ -128,8 +155,8 @@ const PackagesPage = () => {
 
     useEffect(() => {
         if (selectedKey === null || !rowsRestored) return
-        writeStorage({ semesterKey: selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall })
-    }, [selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, rowsRestored])
+        writeStorage({ semesterKey: selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities })
+    }, [selectedKey, limit, groupSize, rows, caps, timeWindow, mergeSmall, useCapacities, rowsRestored])
 
     // Satırlardaki müfredatların ayrıntısı; her biri bir kez istenir.
     useEffect(() => {
@@ -208,9 +235,11 @@ const PackagesPage = () => {
     const request = useMemo(
         () => buildRequest({
             semesterKey: selectedKey, limit, groupSize, rows: prepared.list, caps, timeWindow, mergeSmall,
+            useCapacities: capacitiesOn,
         }),
-        [selectedKey, limit, groupSize, prepared, caps, timeWindow, mergeSmall])
-    const signature = useMemo(() => inputSignature(request, groupSize), [request, groupSize])
+        [selectedKey, limit, groupSize, prepared, caps, timeWindow, mergeSmall, capacitiesOn])
+    const signature = useMemo(
+        () => inputSignature(request, groupSize, capacityStamp), [request, groupSize, capacityStamp])
     const invalid = prepared.invalid || !inRange(limit, 1, 12) || !inRange(groupSize, 1, 5000)
 
     const badCap = prepared.list.reduce((found, r) => found || r.codes.find(c => isBadCap(caps[c])), undefined)
@@ -307,7 +336,10 @@ const PackagesPage = () => {
                                  selectedKey={selectedKey} onSemester={changeSemester}
                                  limit={limit} onLimit={setLimit} groupSize={groupSize} onGroupSize={setGroupSize}
                                  timeWindow={timeWindow} onTimeWindow={setTimeWindow}
-                                 mergeSmall={mergeSmall} onMergeSmall={setMergeSmall}/>
+                                 mergeSmall={mergeSmall} onMergeSmall={setMergeSmall}
+                                 capacity={capacity} onRetryCapacity={reloadCapacity}
+                                 useCapacities={useCapacities} onUseCapacities={setUseCapacities}
+                                 onCapacitySaved={reloadCapacity}/>
 
                 <PackageGroups plansStatus={plansStatus} onRetryPlans={retryPlans} plans={plans}
                                coursesStatus={coursesStatus} onRetryCourses={retryCourses}
@@ -317,7 +349,8 @@ const PackagesPage = () => {
                                onGenerate={handleGenerate} generating={generating} reason={reason}
                                disabled={selectedKey === null || prepared.list.length === 0 || prepared.loading
                                    || !!badCap || badWindow || (tried && invalid)}
-                               capsNote={capsText(request.sectionCaps)} onClearCaps={clearCaps} error={error}/>
+                               capsNote={capsText(request.sectionCaps)} onClearCaps={clearCaps} error={error}
+                               capacities={capacitiesOn}/>
 
                 {result && (
                     <PackageResults result={result} runId={run.id} stale={signature !== run.signature}
